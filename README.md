@@ -10,17 +10,19 @@ Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytic
 
 Grab the latest installable APK from **[GitHub Releases](https://github.com/G4met0n/Stride/releases/latest)**:
 
-- **`Stride-v2.1.0.apk`** — R8-minified, resource-shrunk, non-debuggable Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
+- **`Stride-v2.1.1.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
 - **`SHA256SUMS.txt`** — Checksum for verifying download integrity:
   ```bash
   sha256sum -c SHA256SUMS.txt
   ```
 
-> **Signing note:** Public GitHub release builds are debug-signed (`-Pstride.debugSignRelease=true`) so anyone can install directly or rebuild locally without keystore mismatches. Maintainers can produce a custom-signed release by setting `STRIDE_KEYSTORE_PATH`, `STRIDE_KEYSTORE_PASSWORD`, `STRIDE_KEY_ALIAS`, and `STRIDE_KEY_PASSWORD`.
+> **Signing note:** Starting with `v2.1.1`, all official GitHub releases are signed with a single permanent release keystore stored in GitHub Actions secrets so every future release updates seamlessly in-place without reinstalling. (If upgrading from an earlier ephemeral debug-signed release such as `v1.0.0`–`v2.1.0`, export a local backup via **Settings → Export JSON/ZIP**, reinstall once, and import your backup.)
 
 ---
 
-## What's New in v2.1.0
+## What's New in v2.1.1
+
+- **Permanent Release Signing Key:** Switched GitHub Releases from ephemeral per-runner debug keys to a single permanent release keystore for seamless in-place updates on all future versions.
 
 - **Exact-Input Option for Measured Habits:** Enable **"Always ask for exact value"** on any numeric habit (e.g. Sleep, Weight) to hide `+1`/`-1` steppers and open direct number entry so you never accidentally trigger auto-hide mid-increment when logging values above target.
 - **Unified Clean Widget Style & Full Theme Inheritance:** All 6 Jetpack Glance widgets now share the clean rounded-card layout (crisp header, surface cards, right-side rounded-square accent action buttons) and automatically inherit your active App Theme across all 14 Light & Dark themes (with optional per-widget overrides).

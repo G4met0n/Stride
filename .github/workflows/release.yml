@@ -69,7 +69,7 @@ jobs:
           STRIDE_KEY_PASSWORD: ${{ secrets.STRIDE_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STRIDE_KEYSTORE_PASSWORD" ] && [ -n "$STRIDE_KEY_ALIAS" ] && [ -n "$STRIDE_KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > "$RUNNER_TEMP/release.keystore"
             export STRIDE_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
             echo "signing_mode=release" >> "$GITHUB_OUTPUT"
             ./gradlew assembleRelease --no-daemon
@@ -84,7 +84,8 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/apksigner.txt"
+          CERT_SHA256="$(grep -m1 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/apksigner.txt" | awk '{print $NF}')"
 
           mkdir -p dist
           APK_NAME="Stride-${TAG}.apk"
@@ -93,6 +94,7 @@ jobs:
           ls -lh dist/
           cat dist/SHA256SUMS.txt
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         env:
@@ -101,14 +103,15 @@ jobs:
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           SIGNING_MODE: ${{ steps.build.outputs.signing_mode }}
           APK_NAME: ${{ steps.stage.outputs.apk_name }}
+          CERT_SHA256: ${{ steps.stage.outputs.cert_sha256 }}
         run: |
           CHECKSUMS="$(cat dist/SHA256SUMS.txt)"
           APK_SIZE="$(du -h "dist/$APK_NAME" | cut -f1)"
 
           if [ "$SIGNING_MODE" = "release" ]; then
-            SIGNING_NOTE="Signed with the release keystore (APK Signature Scheme v2 verified)."
+            SIGNING_NOTE="Signed with the **permanent Stride release keystore** (APK Signature Scheme v2 verified, cert SHA-256: \`${CERT_SHA256}\`). All future GitHub releases use this exact same key for seamless in-place updates without reinstalling. *(If upgrading from an earlier debug-signed build such as v1.0.0–v2.1.0, export a backup in Settings → Export JSON/ZIP, reinstall once, then import your backup.)*"
           else
-            SIGNING_NOTE="Signed with a **debug keystore** (APK Signature Scheme v2 verified) for direct sideloading and reproducible local builds."
+            SIGNING_NOTE="Signed with an ephemeral **debug keystore** (APK Signature Scheme v2 verified)."
           fi
 
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
@@ -117,6 +120,7 @@ jobs:
           100% free, open-source (MIT), ad-free, offline-first Android **Habit Tracker + To-Do List + Focus Timer + Daily Planner** all-in-one app. Pure streaks, zero gamification, zero accounts, zero internet permission.
 
           ### Highlights
+          - **Permanent Release Signing Key:** Starting with \`v2.1.1\`, all GitHub Releases are signed with a single permanent release keystore so every future update installs smoothly in-place without reinstalling.
           - **Exact-Input Option for Measured Habits:** Enable **"Always ask for exact value"** on any numeric habit (e.g. Sleep, Weight) to hide \`+1\`/\`-1\` steppers and open direct number entry so you never trigger auto-hide mid-increment when logging values above target.
           - **Unified Clean Widget Style & HyperOS 2×2 Square Sizing:** All 6 Jetpack Glance widgets now share the clean rounded-card layout (crisp header, surface cards, right-side rounded-square accent buttons), automatically inherit your active App Theme across all 14 Light & Dark themes, use \`appWidgetBackground()\` + \`22dp\` squircle corners for exact HyperOS 2×2 square alignment, and allow all large list widgets (Multi-Habit, Today's Tasks, Combined Agenda) to resize cleanly down to **2×2**.
           - **Unified Today Command Center, Tasks & Daily Planner:** Cleanly separated Habits + Tasks on Today, full To-Do Tasks (P1–P4 priorities, Inbox, Overdue Queue, nested subtasks, fixed & relative recurrence), global Quick-Add parser (\`#tag\`, \`!1\`, \`tomorrow 5pm\`), and hourly time-blocking Planner.
