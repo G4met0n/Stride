@@ -63,11 +63,17 @@ interface HabitCompletionDao {
     @Query("SELECT * FROM habit_completions WHERE habit_id = :habitId ORDER BY epoch_day ASC")
     fun observeCompletionsForHabit(habitId: String): Flow<List<HabitCompletionEntity>>
 
+    @Query("SELECT * FROM habit_completions ORDER BY epoch_day ASC")
+    fun observeAllCompletions(): Flow<List<HabitCompletionEntity>>
+
     @Query("SELECT * FROM habit_completions WHERE epoch_day BETWEEN :startEpochDay AND :endEpochDay ORDER BY epoch_day ASC")
     fun observeCompletionsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<HabitCompletionEntity>>
 
     @Query("SELECT * FROM habit_completions WHERE habit_id = :habitId AND epoch_day = :epochDay LIMIT 1")
     suspend fun getCompletion(habitId: String, epochDay: Long): HabitCompletionEntity?
+
+    @Query("SELECT MIN(epoch_day) FROM habit_completions WHERE habit_id = :habitId")
+    suspend fun getEarliestCompletionEpochDay(habitId: String): Long?
 
     @Query("SELECT * FROM habit_completions WHERE habit_id = :habitId ORDER BY epoch_day ASC")
     suspend fun getCompletionsForHabit(habitId: String): List<HabitCompletionEntity>
@@ -96,6 +102,12 @@ interface ChecklistDao {
     @Query("SELECT * FROM habit_checklist_items WHERE habit_id = :habitId ORDER BY sort_order ASC")
     fun observeItemsForHabit(habitId: String): Flow<List<ChecklistItemEntity>>
 
+    @Query("SELECT * FROM habit_checklist_items WHERE habit_id = :habitId ORDER BY sort_order ASC")
+    suspend fun getItemsForHabit(habitId: String): List<ChecklistItemEntity>
+
+    @Query("SELECT * FROM habit_checklist_items WHERE id = :itemId LIMIT 1")
+    suspend fun getItemById(itemId: String): ChecklistItemEntity?
+
     @Query("SELECT * FROM habit_checklist_items ORDER BY sort_order ASC")
     fun observeAllItems(): Flow<List<ChecklistItemEntity>>
 
@@ -113,6 +125,18 @@ interface ChecklistDao {
 
     @Query("SELECT * FROM habit_checklist_completions WHERE epoch_day = :epochDay")
     fun observeCompletionsForDay(epochDay: Long): Flow<List<ChecklistCompletionEntity>>
+
+    @Query("SELECT * FROM habit_checklist_completions WHERE epoch_day = :epochDay")
+    suspend fun getCompletionsForDay(epochDay: Long): List<ChecklistCompletionEntity>
+
+    @Query(
+        """
+        SELECT c.* FROM habit_checklist_completions c
+        INNER JOIN habit_checklist_items i ON i.id = c.checklist_item_id
+        WHERE i.habit_id = :habitId
+        """,
+    )
+    fun observeCompletionsForHabit(habitId: String): Flow<List<ChecklistCompletionEntity>>
 
     @Query("SELECT * FROM habit_checklist_completions")
     suspend fun getAllChecklistCompletions(): List<ChecklistCompletionEntity>

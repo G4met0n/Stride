@@ -149,6 +149,21 @@ object StreakEngine {
         )
     }
 
+    /**
+     * Pure-Kotlin helper that restores a habit's [currentStartEpochDay] forward after deleting
+     * backfilled completions prior to [createdEpochDay], preventing deleted past entries from
+     * permanently inflating the consistency denominator.
+     */
+    fun reconcileStartEpochDay(
+        currentStartEpochDay: Long,
+        createdEpochDay: Long?,
+        earliestCompletionEpochDay: Long?,
+    ): Long {
+        if (createdEpochDay == null) return currentStartEpochDay
+        val desired = minOf(createdEpochDay, earliestCompletionEpochDay ?: createdEpochDay)
+        return if (currentStartEpochDay < desired) desired else currentStartEpochDay
+    }
+
     private fun calculateWeeklyPeriodStreak(
         habit: Habit,
         completionsByDay: Map<Long, HabitCompletion>,
@@ -180,7 +195,13 @@ object StreakEngine {
             totalCompletions += count
 
             val isCurrentWeek = weekStart == currentWeekStart
-            val met = count >= target
+            val availableDaysInWeek = (weekEnd.toEpochDay() - rangeStart + 1L).toInt().coerceAtLeast(1)
+            val effectiveTarget = if (weekStart == firstWeekStart && habit.startEpochDay > weekStart.toEpochDay()) {
+                minOf(target, availableDaysInWeek)
+            } else {
+                target
+            }
+            val met = count >= effectiveTarget
 
             if (met) {
                 runningPeriods++
@@ -228,7 +249,8 @@ object StreakEngine {
         var ym = firstMonth
         while (!ym.isAfter(currentMonth)) {
             val rangeStart = maxOf(ym.atDay(1).toEpochDay(), habit.startEpochDay)
-            val rangeEnd = minOf(ym.atEndOfMonth().toEpochDay(), today.toEpochDay())
+            val monthEndEpoch = ym.atEndOfMonth().toEpochDay()
+            val rangeEnd = minOf(monthEndEpoch, today.toEpochDay())
 
             val count = ScheduleEngine.countFulfilledInRange(
                 habit = habit,
@@ -239,7 +261,13 @@ object StreakEngine {
             totalCompletions += count
 
             val isCurrentMonth = ym == currentMonth
-            val met = count >= target
+            val availableDaysInMonth = (monthEndEpoch - rangeStart + 1L).toInt().coerceAtLeast(1)
+            val effectiveTarget = if (ym == firstMonth && habit.startEpochDay > ym.atDay(1).toEpochDay()) {
+                minOf(target, availableDaysInMonth)
+            } else {
+                target
+            }
+            val met = count >= effectiveTarget
 
             if (met) {
                 runningPeriods++

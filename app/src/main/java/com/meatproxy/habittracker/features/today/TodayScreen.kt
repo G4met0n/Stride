@@ -429,7 +429,10 @@ fun TodayScreen(
         NumericLogDialog(
             habit = target.habit,
             currentValue = target.currentValue,
+            hasExistingLog = target.hasLoggedCompletion,
+            colorPhaseContext = state.colorPhaseContext,
             onConfirmValue = { viewModel.setHabitNumeric(target.habit, it) },
+            onClearValue = { viewModel.clearHabitNumeric(target.habit) },
             onDismiss = { numericTarget = null },
         )
     }
@@ -529,7 +532,18 @@ private fun TodayHabitCard(
                         } else {
                             null
                         }
-                        val subtitle = when {
+                        val checklistSummary = if (item.checklistRows.isNotEmpty()) {
+                            val doneSteps = item.checklistRows.count { it.isCompleted }
+                            val totalSteps = item.checklistRows.size
+                            if (item.habit.syncChecklistWithCompletion) {
+                                "$doneSteps/$totalSteps steps · linked"
+                            } else {
+                                "$doneSteps/$totalSteps steps"
+                            }
+                        } else {
+                            null
+                        }
+                        val baseSubtitle = when {
                             item.isFreeDay -> "Off-schedule day"
                             item.habit.type.isNumeric -> {
                                 val targetStr = when (item.habit.targetMode) {
@@ -553,6 +567,11 @@ private fun TodayHabitCard(
                                 }
                             }
                             else -> if (isDone) "Completed" else "Pending"
+                        }
+                        val subtitle = if (checklistSummary != null) {
+                            "$baseSubtitle · $checklistSummary"
+                        } else {
+                            baseSubtitle
                         }
                         val subtitleColor = when {
                             item.isRelapse -> strideColors.relapseColor

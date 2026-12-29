@@ -1,19 +1,25 @@
 package com.meatproxy.habittracker.features.habits.data
 
 import com.meatproxy.habittracker.core.database.dao.CategoryDao
+import com.meatproxy.habittracker.core.database.dao.ChecklistDao
 import com.meatproxy.habittracker.core.database.dao.HabitCompletionDao
 import com.meatproxy.habittracker.core.database.dao.HabitDao
+import com.meatproxy.habittracker.core.database.entity.ChecklistCompletionEntity
 import com.meatproxy.habittracker.core.database.entity.HabitCompletionEntity
 import com.meatproxy.habittracker.core.database.toDomain
 import com.meatproxy.habittracker.core.database.toEntity
+import com.meatproxy.habittracker.core.domain.engine.ScheduleEngine
+import com.meatproxy.habittracker.core.domain.engine.StreakEngine
 import com.meatproxy.habittracker.core.domain.model.Category
 import com.meatproxy.habittracker.core.domain.model.CompletionStatus
 import com.meatproxy.habittracker.core.domain.model.Habit
 import com.meatproxy.habittracker.core.domain.model.HabitCompletion
 import com.meatproxy.habittracker.core.domain.model.HabitType
+import com.meatproxy.habittracker.core.domain.model.TargetMode
 import com.meatproxy.habittracker.core.domain.time.DateProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -24,6 +30,7 @@ class HabitRepository @Inject constructor(
     private val habitDao: HabitDao,
     private val completionDao: HabitCompletionDao,
     private val categoryDao: CategoryDao,
+    private val checklistDao: ChecklistDao,
     private val dateProvider: DateProvider,
 ) {
     fun observeActiveHabits(): Flow<List<Habit>> =
@@ -37,6 +44,10 @@ class HabitRepository @Inject constructor(
 
     suspend fun getHabitById(habitId: String): Habit? =
         habitDao.getHabitById(habitId)?.toDomain()
+
+    fun observeAllCompletions(): Flow<List<HabitCompletion>> =
+        completionDao.observeAllCompletions()
+            .map { list -> list.map { it.toDomain() } }
 
     fun observeCompletionsInRange(startEpochDay: Long, endEpochDay: Long): Flow<List<HabitCompletion>> =
         completionDao.observeCompletionsInRange(startEpochDay, endEpochDay)
@@ -183,63 +194,159 @@ class HabitRepository @Inject constructor(
     }
 
     /**
+     * Reconciles a habit's startEpochDay forward toward its creation day (or earliest remaining log)
+     * whenever backfilled completions prior to creation are deleted, preventing consistency drift.
+     */
+    suspend fun reconcileStartDateIfNeeded(habitId: String) {
+        val current = habitDao.getHabitById(habitId) ?: return
+        if (current.type == HabitType.QUIT && current.dailyCap == null) return
+        val createdEpochDay = if (current.createdAtEpochMs > 0L) {
+            dateProvider.dayOf(current.createdAtEpochMs).toEpochDay()
+        } else {
+            null
+        }
+        val earliestLog = completionDao.getEarliestCompletionEpochDay(habitId)
+        val reconciled = StreakEngine.reconcileStartEpochDay(
+            currentStartEpochDay = current.startEpochDay,
+            createdEpochDay = createdEpochDay,
+            earliestCompletionEpochDay = earliestLog,
+        )
+        if (reconciled != current.startEpochDay) {
+            habitDao.upsertHabit(current.copy(startEpochDay = reconciled, updatedAtEpochMs = dateProvider.nowEpochMs()))
+        }
+    }
+
+    /**
+     * When [Habit.syncChecklistWithCompletion] is enabled, completing the whole habit checks all
+     * of its sub-checklist steps for [epochDay], and uncompleting it unchecks them.
+     */
+    private suspend fun syncChecklistIfEnabled(
+        habit: Habit,
+        epochDay: Long,
+        wasFulfilled: Boolean,
+        isNowFulfilled: Boolean,
+    ) {
+        if (!habit.syncChecklistWithCompletion || habit.type == HabitType.QUIT) return
+        if (wasFulfilled == isNowFulfilled) return
+        val items = checklistDao.getItemsForHabit(habit.id)
+        if (items.isEmpty()) return
+        checklistDao.upsertCompletions(
+            items.map { item ->
+                ChecklistCompletionEntity(
+                    checklistItemId = item.id,
+                    epochDay = epochDay,
+                    isCompleted = isNowFulfilled,
+                )
+            },
+        )
+    }
+
+    /**
+     * Called by [com.meatproxy.habittracker.features.agenda.data.ChecklistRepository] when a linked
+     * sub-checklist reaches 100% completion (marks parent habit done) or drops below 100% (unmarks parent).
+     * Intentionally does NOT re-sync checklist items so partially checked items remain intact.
+     */
+    suspend fun setCompletedFromChecklistSync(habit: Habit, epochDay: Long, completed: Boolean) {
+        val now = dateProvider.nowEpochMs()
+        val latest = habitDao.getHabitById(habit.id)?.toDomain() ?: habit
+        if (!latest.syncChecklistWithCompletion || latest.type == HabitType.QUIT) return
+        val date = LocalDate.ofEpochDay(epochDay)
+        val existing = completionDao.getCompletion(latest.id, epochDay)
+        val alreadyFulfilled = ScheduleEngine.isDayFulfilled(latest, date, existing?.toDomain())
+
+        if (completed) {
+            if (alreadyFulfilled) return
+            expandStartDateIfNeeded(latest.id, epochDay, now)
+            completionDao.upsertCompletion(
+                HabitCompletionEntity(
+                    id = existing?.id ?: UUID.randomUUID().toString(),
+                    habitId = latest.id,
+                    epochDay = epochDay,
+                    value = latest.targetValue,
+                    status = CompletionStatus.COMPLETED,
+                    updatedAtEpochMs = now,
+                ),
+            )
+            com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
+        } else {
+            // For AT_MOST habits, an unlogged day is implicitly 0 (fulfilled), so do not wipe usage logs.
+            if (latest.type.isNumeric && latest.targetMode == TargetMode.AT_MOST) return
+            if (existing != null) {
+                completionDao.deleteCompletion(latest.id, epochDay)
+                reconcileStartDateIfNeeded(latest.id)
+                com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
+            }
+        }
+    }
+
+    /**
      * Primary tap action for Yes/No, Numeric, or Quit/Abstain habits on a given calendar day.
      */
     suspend fun toggleOrIncrement(habit: Habit, epochDay: Long) {
         val now = dateProvider.nowEpochMs()
         val latest = habitDao.getHabitById(habit.id)?.toDomain() ?: habit
+        val date = LocalDate.ofEpochDay(epochDay)
         val existing = completionDao.getCompletion(latest.id, epochDay)
+        val wasFulfilled = ScheduleEngine.isDayFulfilled(latest, date, existing?.toDomain())
 
         when {
             latest.type == HabitType.BOOLEAN -> {
                 if (existing != null && existing.status == CompletionStatus.COMPLETED) {
                     completionDao.deleteCompletion(latest.id, epochDay)
+                    reconcileStartDateIfNeeded(latest.id)
+                    syncChecklistIfEnabled(latest, epochDay, wasFulfilled = true, isNowFulfilled = false)
                 } else {
-                    expandStartDateIfNeeded(latest.id, epochDay, now)
+                    val expanded = expandStartDateIfNeeded(latest.id, epochDay, now) ?: latest
                     completionDao.upsertCompletion(
                         HabitCompletionEntity(
                             id = existing?.id ?: UUID.randomUUID().toString(),
-                            habitId = latest.id,
+                            habitId = expanded.id,
                             epochDay = epochDay,
-                            value = latest.targetValue,
+                            value = expanded.targetValue,
                             status = CompletionStatus.COMPLETED,
                             updatedAtEpochMs = now,
                         ),
                     )
+                    syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = true)
                 }
             }
 
             latest.type.isNumeric -> {
-                if (latest.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST) {
+                if (latest.targetMode == TargetMode.AT_MOST) {
                     // For At Most habits, tapping increments by +1 so users can log usage during the day
-                    expandStartDateIfNeeded(latest.id, epochDay, now)
+                    val expanded = expandStartDateIfNeeded(latest.id, epochDay, now) ?: latest
                     val current = if (existing == null || existing.status == CompletionStatus.SKIPPED_FREE_DAY) 0.0 else existing.value
                     val next = current + 1.0
-                    val status = if (next <= latest.targetValue.coerceAtLeast(0.0)) CompletionStatus.COMPLETED else CompletionStatus.PARTIAL
+                    val isFulfilledNow = next <= expanded.targetValue.coerceAtLeast(0.0)
+                    val status = if (isFulfilledNow) CompletionStatus.COMPLETED else CompletionStatus.PARTIAL
                     completionDao.upsertCompletion(
                         HabitCompletionEntity(
                             id = existing?.id ?: UUID.randomUUID().toString(),
-                            habitId = latest.id,
+                            habitId = expanded.id,
                             epochDay = epochDay,
                             value = next,
                             status = status,
                             updatedAtEpochMs = now,
                         ),
                     )
-                } else if (existing != null && existing.status == CompletionStatus.COMPLETED) {
+                    syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = isFulfilledNow)
+                } else if (existing != null && wasFulfilled) {
                     completionDao.deleteCompletion(latest.id, epochDay)
+                    reconcileStartDateIfNeeded(latest.id)
+                    syncChecklistIfEnabled(latest, epochDay, wasFulfilled = true, isNowFulfilled = false)
                 } else {
-                    expandStartDateIfNeeded(latest.id, epochDay, now)
+                    val expanded = expandStartDateIfNeeded(latest.id, epochDay, now) ?: latest
                     completionDao.upsertCompletion(
                         HabitCompletionEntity(
                             id = existing?.id ?: UUID.randomUUID().toString(),
-                            habitId = latest.id,
+                            habitId = expanded.id,
                             epochDay = epochDay,
-                            value = latest.targetValue,
+                            value = expanded.targetValue,
                             status = CompletionStatus.COMPLETED,
                             updatedAtEpochMs = now,
                         ),
                     )
+                    syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = true)
                 }
             }
 
@@ -255,6 +362,7 @@ class HabitRepository @Inject constructor(
                 } else if (cap != null) {
                     if (existing != null && existing.status == CompletionStatus.RELAPSE) {
                         completionDao.deleteCompletion(latest.id, epochDay)
+                        reconcileStartDateIfNeeded(latest.id)
                     } else {
                         val current = if (existing == null || existing.status == CompletionStatus.SKIPPED_FREE_DAY) 0.0 else existing.value
                         val next = current + 1.0
@@ -299,18 +407,20 @@ class HabitRepository @Inject constructor(
         val now = dateProvider.nowEpochMs()
         when {
             habit.type == HabitType.BOOLEAN -> {
-                expandStartDateIfNeeded(habit.id, epochDay, now)
                 val existing = completionDao.getCompletion(habit.id, epochDay)
+                val wasFulfilled = ScheduleEngine.isDayFulfilled(habit, LocalDate.ofEpochDay(epochDay), existing?.toDomain())
+                val expanded = expandStartDateIfNeeded(habit.id, epochDay, now) ?: habit
                 completionDao.upsertCompletion(
                     HabitCompletionEntity(
                         id = existing?.id ?: UUID.randomUUID().toString(),
-                        habitId = habit.id,
+                        habitId = expanded.id,
                         epochDay = epochDay,
-                        value = habit.targetValue,
+                        value = expanded.targetValue,
                         status = CompletionStatus.COMPLETED,
                         updatedAtEpochMs = now,
                     ),
                 )
+                syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = true)
                 com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
             }
             habit.type.isNumeric -> {
@@ -329,18 +439,20 @@ class HabitRepository @Inject constructor(
         val habit = habitDao.getHabitById(habitId)?.toDomain() ?: return
         val now = dateProvider.nowEpochMs()
         if (habit.type == HabitType.BOOLEAN) {
-            expandStartDateIfNeeded(habit.id, epochDay, now)
             val existing = completionDao.getCompletion(habit.id, epochDay)
+            val wasFulfilled = ScheduleEngine.isDayFulfilled(habit, LocalDate.ofEpochDay(epochDay), existing?.toDomain())
+            val expanded = expandStartDateIfNeeded(habit.id, epochDay, now) ?: habit
             completionDao.upsertCompletion(
                 HabitCompletionEntity(
                     id = existing?.id ?: UUID.randomUUID().toString(),
-                    habitId = habit.id,
+                    habitId = expanded.id,
                     epochDay = epochDay,
-                    value = habit.targetValue,
+                    value = expanded.targetValue,
                     status = CompletionStatus.COMPLETED,
                     updatedAtEpochMs = now,
                 ),
             )
+            syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = true)
             com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
             return
         }
@@ -356,51 +468,63 @@ class HabitRepository @Inject constructor(
     }
 
     suspend fun clearNumericCompletion(habit: Habit, epochDay: Long) {
-        val now = dateProvider.nowEpochMs()
         val latest = habitDao.getHabitById(habit.id)?.toDomain() ?: habit
+        val date = LocalDate.ofEpochDay(epochDay)
+        val existing = completionDao.getCompletion(latest.id, epochDay)
+        val wasFulfilled = ScheduleEngine.isDayFulfilled(latest, date, existing?.toDomain())
+
         completionDao.deleteCompletion(latest.id, epochDay)
-        if (latest.type == HabitType.QUIT && epochDay < latest.startEpochDay) {
-            expandStartDateIfNeeded(latest.id, epochDay, now)
-        }
+        reconcileStartDateIfNeeded(latest.id)
+
+        val updated = habitDao.getHabitById(latest.id)?.toDomain() ?: latest
+        val isNowFulfilled = ScheduleEngine.isDayFulfilled(updated, date, null)
+        syncChecklistIfEnabled(updated, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = isNowFulfilled)
         com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
     }
 
     suspend fun setNumericValue(habit: Habit, epochDay: Long, value: Double) {
         val now = dateProvider.nowEpochMs()
         val latest = habitDao.getHabitById(habit.id)?.toDomain() ?: habit
-        val allowZero = latest.type.isNumeric && latest.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+        val date = LocalDate.ofEpochDay(epochDay)
+        val existing = completionDao.getCompletion(latest.id, epochDay)
+        val wasFulfilled = ScheduleEngine.isDayFulfilled(latest, date, existing?.toDomain())
+
+        val allowZero = latest.type.isNumeric && latest.targetMode == TargetMode.AT_MOST
         if (value < 0.0 || (value <= 0.0 && !allowZero)) {
             completionDao.deleteCompletion(latest.id, epochDay)
-            if (latest.type == HabitType.QUIT && epochDay < latest.startEpochDay) {
-                expandStartDateIfNeeded(latest.id, epochDay, now)
-            }
+            reconcileStartDateIfNeeded(latest.id)
+            val updated = habitDao.getHabitById(latest.id)?.toDomain() ?: latest
+            val isNowFulfilled = ScheduleEngine.isDayFulfilled(updated, date, null)
+            syncChecklistIfEnabled(updated, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = isNowFulfilled)
             com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
             return
         }
-        expandStartDateIfNeeded(latest.id, epochDay, now)
-        val existing = completionDao.getCompletion(latest.id, epochDay)
-        val status = if (latest.type == HabitType.QUIT) {
-            val cap = latest.dailyCap
-            if (cap != null && value > cap) CompletionStatus.RELAPSE else CompletionStatus.COMPLETED
+        val expanded = expandStartDateIfNeeded(latest.id, epochDay, now) ?: latest
+        val isFulfilledNow: Boolean
+        val status = if (expanded.type == HabitType.QUIT) {
+            val cap = expanded.dailyCap
+            isFulfilledNow = cap == null || value <= cap
+            if (isFulfilledNow) CompletionStatus.COMPLETED else CompletionStatus.RELAPSE
         } else {
-            val isFulfilled = when (latest.targetMode) {
-                com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST -> value >= latest.targetValue
-                com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST -> value <= latest.targetValue.coerceAtLeast(0.0)
-                com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE ->
-                    kotlin.math.abs(value - latest.targetValue) <= latest.idealTolerance.coerceAtLeast(0.0)
+            isFulfilledNow = when (expanded.targetMode) {
+                TargetMode.AT_LEAST -> value >= expanded.targetValue
+                TargetMode.AT_MOST -> value <= expanded.targetValue.coerceAtLeast(0.0)
+                TargetMode.IDEAL_RANGE ->
+                    kotlin.math.abs(value - expanded.targetValue) <= expanded.idealTolerance.coerceAtLeast(0.0)
             }
-            if (isFulfilled) CompletionStatus.COMPLETED else CompletionStatus.PARTIAL
+            if (isFulfilledNow) CompletionStatus.COMPLETED else CompletionStatus.PARTIAL
         }
         completionDao.upsertCompletion(
             HabitCompletionEntity(
                 id = existing?.id ?: UUID.randomUUID().toString(),
-                habitId = latest.id,
+                habitId = expanded.id,
                 epochDay = epochDay,
                 value = value,
                 status = status,
                 updatedAtEpochMs = now,
             ),
         )
+        syncChecklistIfEnabled(expanded, epochDay, wasFulfilled = wasFulfilled, isNowFulfilled = isFulfilledNow)
         com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(appContext)
     }
 }

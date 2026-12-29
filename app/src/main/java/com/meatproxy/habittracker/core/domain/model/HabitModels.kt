@@ -174,6 +174,7 @@ data class Habit(
     val timerEnabled: Boolean = false,
     val timerAutoLog: Boolean = false,
     val requireExactInput: Boolean = false,
+    val syncChecklistWithCompletion: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long = 0L,

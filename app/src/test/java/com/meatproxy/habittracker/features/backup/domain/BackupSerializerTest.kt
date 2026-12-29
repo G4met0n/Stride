@@ -22,6 +22,7 @@ class BackupSerializerTest {
                     colorPhaseMode = "CUSTOM_STOPS",
                     customColorStopsJson = """[{"maxValue":6.0,"colorHex":4293870660,"label":"<6h"}]""",
                     startEpochDay = 20_500L,
+                    syncChecklistWithCompletion = true,
                 ),
             ),
             completions = listOf(
@@ -37,6 +38,7 @@ class BackupSerializerTest {
 
         assertThat(decoded.habits).hasSize(1)
         assertThat(decoded.habits.first().targetMode).isEqualTo("IDEAL_RANGE")
+        assertThat(decoded.habits.first().syncChecklistWithCompletion).isTrue()
         assertThat(decoded.completions).hasSize(1)
         assertThat(decoded.reminders).hasSize(1)
     }

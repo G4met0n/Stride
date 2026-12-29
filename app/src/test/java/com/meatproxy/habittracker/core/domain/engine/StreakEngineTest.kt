@@ -195,4 +195,77 @@ class StreakEngineTest {
         val summary2 = StreakEngine.calculate(habit2, listOf(done("dst2", fb1), done("dst2", fb2), done("dst2", fb3)), fb3)
         assertThat(summary2.currentStreak).isEqualTo(3)
     }
+
+    @Test
+    fun `reconcileStartEpochDay restores start date after deleting backfilled past completions`() {
+        val dec1 = LocalDate.of(2026, 12, 1).toEpochDay()
+        val dec26 = LocalDate.of(2026, 12, 26).toEpochDay()
+        val dec29 = LocalDate.of(2026, 12, 29).toEpochDay()
+
+        // Habit created Dec 29, backfilled Dec 1 (start became Dec 1), then Dec 1 deleted -> snaps back to Dec 29
+        assertThat(
+            StreakEngine.reconcileStartEpochDay(
+                currentStartEpochDay = dec1,
+                createdEpochDay = dec29,
+                earliestCompletionEpochDay = dec29,
+            ),
+        ).isEqualTo(dec29)
+
+        // All completions deleted -> snaps back to createdEpochDay (Dec 29)
+        assertThat(
+            StreakEngine.reconcileStartEpochDay(
+                currentStartEpochDay = dec1,
+                createdEpochDay = dec29,
+                earliestCompletionEpochDay = null,
+            ),
+        ).isEqualTo(dec29)
+
+        // Backfilled Dec 1 and Dec 26, deleted Dec 1 -> snaps forward to Dec 26 (not past earliest remaining log)
+        assertThat(
+            StreakEngine.reconcileStartEpochDay(
+                currentStartEpochDay = dec1,
+                createdEpochDay = dec29,
+                earliestCompletionEpochDay = dec26,
+            ),
+        ).isEqualTo(dec26)
+
+        // Habit actually created Dec 1, deleted Dec 1 log -> stays Dec 1 (never erases real missed days after creation)
+        assertThat(
+            StreakEngine.reconcileStartEpochDay(
+                currentStartEpochDay = dec1,
+                createdEpochDay = dec1,
+                earliestCompletionEpochDay = dec26,
+            ),
+        ).isEqualTo(dec1)
+
+        // Legacy habit with unknown creation day (null) stays untouched
+        assertThat(
+            StreakEngine.reconcileStartEpochDay(
+                currentStartEpochDay = dec1,
+                createdEpochDay = null,
+                earliestCompletionEpochDay = dec26,
+            ),
+        ).isEqualTo(dec1)
+    }
+
+    @Test
+    fun `partial first week caps required completions to available days in that week`() {
+        // 2026-03-07 is Saturday; week (Mon..Sun) only has 2 days left (Sat + Sun)
+        val sat = LocalDate.of(2026, 3, 7)
+        val sun = LocalDate.of(2026, 3, 8)
+        val nextWed = LocalDate.of(2026, 3, 11)
+        val habit = Habit(
+            id = "w-partial",
+            name = "Workout",
+            scheduleType = ScheduleType.TIMES_PER_WEEK,
+            scheduleTargetCount = 5,
+            startEpochDay = sat.toEpochDay(),
+        )
+
+        val logs = listOf(done("w-partial", sat), done("w-partial", sun))
+        val summary = StreakEngine.calculate(habit, logs, nextWed, DayOfWeek.MONDAY)
+        // First partial week had only 2 available days and both were completed -> met (100% consistency, streak 1)
+        assertThat(summary.currentStreak).isEqualTo(1)
+        assertThat(summary.consistencyPercent).isWithin(0.01).of(100.0)
+    }
 }

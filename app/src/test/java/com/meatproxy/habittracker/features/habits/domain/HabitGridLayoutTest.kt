@@ -78,4 +78,34 @@ class HabitGridLayoutTest {
         assertThat(cellsMon.last().isToday).isTrue()
         assertThat(cellsMon).hasSize(3 + 29)
     }
+
+    @Test
+    fun `buildMonthCalendar sets isFulfilled accurately for AT_MOST habits`() {
+        val mar2026 = YearMonth.of(2026, 3)
+        val start = LocalDate.of(2026, 3, 1)
+        val today = LocalDate.of(2026, 3, 3)
+        val habit = Habit(
+            id = "limit1",
+            name = "Coffee",
+            type = HabitType.MEASURABLE,
+            targetValue = 2.0,
+            targetMode = com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST,
+            startEpochDay = start.toEpochDay(),
+        )
+        val completions = mapOf(
+            // Mar 1: unlogged (0 <= 2) -> fulfilled
+            // Mar 2: logged 1 <= 2 -> fulfilled (even though ratio < 1f)
+            LocalDate.of(2026, 3, 2).toEpochDay() to HabitCompletion("c1", "limit1", LocalDate.of(2026, 3, 2).toEpochDay(), 1.0, CompletionStatus.COMPLETED),
+            // Mar 3: logged 3 > 2 -> NOT fulfilled
+            LocalDate.of(2026, 3, 3).toEpochDay() to HabitCompletion("c2", "limit1", LocalDate.of(2026, 3, 3).toEpochDay(), 3.0, CompletionStatus.PARTIAL),
+        )
+        val cells = HabitGridLayout.buildMonthCalendar(habit, completions, mar2026, today, DayOfWeek.MONDAY)
+        val day1 = cells.first { it.dayOfMonth == 1 }
+        val day2 = cells.first { it.dayOfMonth == 2 }
+        val day3 = cells.first { it.dayOfMonth == 3 }
+
+        assertThat(day1.isFulfilled).isTrue()
+        assertThat(day2.isFulfilled).isTrue()
+        assertThat(day3.isFulfilled).isFalse()
+    }
 }

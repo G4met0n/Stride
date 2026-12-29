@@ -22,6 +22,7 @@ data class AgendaItemUi(
     val isFreeDay: Boolean,
     val isRelapse: Boolean,
     val currentValue: Double,
+    val hasLoggedCompletion: Boolean = false,
     val checklistRows: List<AgendaChecklistRow>,
     val effectiveMinutesOfDay: Int?,
     val tags: List<com.meatproxy.habittracker.core.domain.model.Category> = emptyList(),

@@ -79,7 +79,7 @@ class StatsViewModel @Inject constructor(
 
     private val habitBundle = combine(
         habitRepository.observeActiveHabits(),
-        habitRepository.observeCompletionsInRange(rangeStart, rangeEnd),
+        habitRepository.observeAllCompletions(),
         habitRepository.observeCategories(),
         habitRepository.observeHabitCategoryMap(),
     ) { habits, completions, tags, habitTags ->

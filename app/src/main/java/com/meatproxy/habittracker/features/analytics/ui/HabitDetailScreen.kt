@@ -27,12 +27,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -61,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,21 +78,36 @@ import com.meatproxy.habittracker.core.designsystem.components.HabitIconBadge
 import com.meatproxy.habittracker.core.designsystem.components.StrideHaptics
 import com.meatproxy.habittracker.core.designsystem.palette.HabitColorPalette
 import com.meatproxy.habittracker.core.designsystem.theme.StrideThemeTokens
+import com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext
 import com.meatproxy.habittracker.core.domain.engine.ColorPhaseEngine
+import com.meatproxy.habittracker.core.domain.engine.NumericEvaluationGrade
+import com.meatproxy.habittracker.core.domain.engine.ScheduleEngine
+import com.meatproxy.habittracker.core.domain.model.ChecklistItem
+import com.meatproxy.habittracker.core.domain.model.CompletionStatus
+import com.meatproxy.habittracker.core.domain.model.DayScheduleState
 import com.meatproxy.habittracker.core.domain.model.Habit
+import com.meatproxy.habittracker.core.domain.model.HabitCompletion
 import com.meatproxy.habittracker.core.domain.model.HabitType
+import com.meatproxy.habittracker.core.domain.model.JournalEntry
 import com.meatproxy.habittracker.core.domain.model.TargetMode
 import com.meatproxy.habittracker.features.analytics.domain.MonthlyBarPoint
 import com.meatproxy.habittracker.features.habits.ui.components.ColorPhaseLegendRow
 import com.meatproxy.habittracker.features.habits.ui.components.NumericLogDialog
 import com.meatproxy.habittracker.features.habits.ui.components.YearHeatmapCanvas
 import com.meatproxy.habittracker.features.habits.ui.components.formatNumber
+import java.io.File
 import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private enum class MonthlyCalendarMode {
+    INFO,
+    BACKFILL,
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -103,8 +127,24 @@ fun HabitDetailScreen(
     val view = LocalView.current
 
     var numericBackfillEpochDay by remember { mutableStateOf<Long?>(null) }
+    var calendarMode by remember(habitId) { mutableStateOf(MonthlyCalendarMode.INFO) }
+    var selectedInfoEpochDay by remember(habitId, state.selectedMonth) {
+        val currentMonth = YearMonth.from(state.today)
+        mutableStateOf(
+            if (state.selectedMonth == currentMonth) state.today.toEpochDay() else null,
+        )
+    }
+    val detailPhaseContext = remember(state.preferences, strideColors.isDark) {
+        ColorPhaseContext(
+            defaultPreset = state.preferences.colorPhasePreset,
+            themeAccentHex = state.preferences.themeMode.resolvedThemeAccentHex(strideColors.isDark),
+            applyToAtLeast = state.preferences.applyColorPhaseToAtLeast,
+            isDark = strideColors.isDark,
+        )
+    }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
     val shortDateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()) }
+    val fullDayFormatter = remember { DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault()) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -237,12 +277,6 @@ fun HabitDetailScreen(
                         Text("Year Heatmap", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(10.dp))
                         YearHeatmapCanvas(weeks = state.heatmapWeeks, accentColor = accent)
-                        val detailPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
-                            defaultPreset = state.preferences.colorPhasePreset,
-                            themeAccentHex = state.preferences.themeMode.resolvedThemeAccentHex(strideColors.isDark),
-                            applyToAtLeast = state.preferences.applyColorPhaseToAtLeast,
-                            isDark = strideColors.isDark,
-                        )
                         if (ColorPhaseEngine.shouldShowLegend(habit, detailPhaseContext)) {
                             Spacer(Modifier.height(8.dp))
                             ColorPhaseLegendRow(items = ColorPhaseEngine.buildLegend(habit, detailPhaseContext))
@@ -251,13 +285,14 @@ fun HabitDetailScreen(
                 }
             }
 
-            // 3. Interactive Backfill Calendar
+            // 3. Interactive Monthly Calendar (Toggleable Info / Backfill Mode)
             item(key = "calendar") {
                 val canNext = state.selectedMonth.isBefore(YearMonth.from(state.today))
                 val weekDaysOrdered = remember(state.preferences.firstDayOfWeek) {
                     val startVal = state.preferences.firstDayOfWeek.value
                     List(7) { offset -> DayOfWeek.of(((startVal - 1 + offset) % 7) + 1) }
                 }
+                val isNumericLike = habit.type.isNumeric || (habit.type == HabitType.QUIT && habit.dailyCap != null)
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -280,7 +315,11 @@ fun HabitDetailScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
-                                    text = "Tap any day to backfill",
+                                    text = if (calendarMode == MonthlyCalendarMode.INFO) {
+                                        "Tap any day to view info"
+                                    } else {
+                                        "Tap any day to backfill"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = strideColors.mutedText,
                                 )
@@ -288,6 +327,43 @@ fun HabitDetailScreen(
                             IconButton(onClick = viewModel::nextMonth, enabled = canNext) {
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = "Next month")
                             }
+                        }
+
+                        // Mode toggle: Info vs Backfill
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = calendarMode == MonthlyCalendarMode.INFO,
+                                onClick = {
+                                    calendarMode = MonthlyCalendarMode.INFO
+                                    if (selectedInfoEpochDay == null && state.selectedMonth == YearMonth.from(state.today)) {
+                                        selectedInfoEpochDay = state.today.toEpochDay()
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text("Day Info") },
+                            )
+                            FilterChip(
+                                selected = calendarMode == MonthlyCalendarMode.BACKFILL,
+                                onClick = { calendarMode = MonthlyCalendarMode.BACKFILL },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EditCalendar,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text("Backfill") },
+                            )
                         }
 
                         Spacer(Modifier.height(8.dp))
@@ -327,52 +403,60 @@ fun HabitDetailScreen(
                                                 cell.ratio > 0f -> accent.tileColor(cell.ratio, strideColors.emptyTile, strideColors.isDark)
                                                 else -> strideColors.emptyTile
                                             }
+                                            val isSelectedInfo = calendarMode == MonthlyCalendarMode.INFO &&
+                                                selectedInfoEpochDay == cell.epochDay
+                                            val hasJournal = state.journalEntriesByDay[cell.epochDay]?.isNotEmpty() == true
+                                            val borderMod = when {
+                                                isSelectedInfo -> Modifier.border(2.dp, accent.primary, RoundedCornerShape(10.dp))
+                                                cell.isToday -> Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp))
+                                                else -> Modifier
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .aspectRatio(1f)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(bg)
-                                                    .then(
-                                                        if (cell.isToday) {
-                                                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(10.dp))
-                                                        } else {
-                                                            Modifier
-                                                        },
-                                                    )
+                                                    .then(borderMod)
                                                     .combinedClickable(
                                                         enabled = !cell.isFuture,
                                                         onClick = {
-                                                            if (habit.type == HabitType.MEASURABLE ||
-                                                                habit.type == HabitType.COUNTED ||
-                                                                habit.type == HabitType.DURATION ||
-                                                                (habit.type == HabitType.QUIT && habit.dailyCap != null)
-                                                            ) {
-                                                                numericBackfillEpochDay = cell.epochDay
+                                                            if (calendarMode == MonthlyCalendarMode.INFO) {
+                                                                if (state.preferences.hapticsEnabled) StrideHaptics.performTick(view)
+                                                                selectedInfoEpochDay = cell.epochDay
                                                             } else {
-                                                                if (state.preferences.hapticsEnabled) StrideHaptics.performCheckIn(view)
-                                                                viewModel.toggleDate(habit, cell.epochDay)
+                                                                if (isNumericLike) {
+                                                                    numericBackfillEpochDay = cell.epochDay
+                                                                } else {
+                                                                    if (state.preferences.hapticsEnabled) StrideHaptics.performCheckIn(view)
+                                                                    viewModel.toggleDate(habit, cell.epochDay)
+                                                                }
                                                             }
+                                                        },
+                                                        onLongClick = {
+                                                            if (state.preferences.hapticsEnabled) StrideHaptics.performTick(view)
+                                                            calendarMode = MonthlyCalendarMode.INFO
+                                                            selectedInfoEpochDay = cell.epochDay
                                                         },
                                                     ),
                                                 contentAlignment = Alignment.Center,
                                             ) {
+                                                val textColor = when {
+                                                    cell.isFuture -> strideColors.mutedText.copy(alpha = 0.4f)
+                                                    cell.isRelapse -> Color.White
+                                                    cell.overrideColorHex != null || cell.ratio >= 0.55f ->
+                                                        if (Color(bg.value).luminance() > 0.36f) {
+                                                            Color(0xFF09090B)
+                                                        } else {
+                                                            Color.White
+                                                        }
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                }
                                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    val textColor = when {
-                                                        cell.isFuture -> strideColors.mutedText.copy(alpha = 0.4f)
-                                                        cell.isRelapse -> Color.White
-                                                        cell.overrideColorHex != null || cell.ratio >= 0.55f ->
-                                                            if (androidx.compose.ui.graphics.Color(bg.value).luminance() > 0.36f) {
-                                                                Color(0xFF09090B)
-                                                            } else {
-                                                                Color.White
-                                                            }
-                                                        else -> MaterialTheme.colorScheme.onSurface
-                                                    }
                                                     Text(
                                                         text = "${cell.dayOfMonth}",
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = if (cell.isToday) FontWeight.Bold else FontWeight.Medium,
+                                                        fontWeight = if (cell.isToday || isSelectedInfo) FontWeight.Bold else FontWeight.Medium,
                                                         color = textColor,
                                                     )
                                                     if (cell.isFreeDay && cell.ratio <= 0f && !cell.isRelapse && !cell.isFuture) {
@@ -384,10 +468,64 @@ fun HabitDetailScreen(
                                                         )
                                                     }
                                                 }
+                                                if (hasJournal && !cell.isFuture) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(3.dp)
+                                                            .size(5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(textColor.copy(alpha = 0.85f)),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Selected Day Info Panel (shown in Day Info mode)
+                        if (calendarMode == MonthlyCalendarMode.INFO) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = strideColors.cardBorder)
+                            Spacer(Modifier.height(12.dp))
+
+                            val infoDay = selectedInfoEpochDay
+                            if (infoDay == null) {
+                                Text(
+                                    text = "Tap any day above to see completion status, exact numbers, checklist, and journal notes.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = strideColors.mutedText,
+                                )
+                            } else {
+                                SelectedDayInfoSection(
+                                    habit = habit,
+                                    epochDay = infoDay,
+                                    today = state.today,
+                                    firstDayOfWeek = state.preferences.firstDayOfWeek,
+                                    completionsByDay = state.completionsByDay,
+                                    checklistItems = state.checklistItems,
+                                    checklistDayCompletions = state.checklistCompletionsByDay[infoDay].orEmpty(),
+                                    journalEntries = state.journalEntriesByDay[infoDay].orEmpty(),
+                                    colorPhaseContext = detailPhaseContext,
+                                    accentColor = accent.primary,
+                                    dateFormatter = fullDayFormatter,
+                                    onEditDayLog = {
+                                        if (isNumericLike) {
+                                            numericBackfillEpochDay = infoDay
+                                        } else {
+                                            if (state.preferences.hapticsEnabled) StrideHaptics.performCheckIn(view)
+                                            viewModel.toggleDate(habit, infoDay)
+                                        }
+                                    },
+                                    onToggleChecklistItem = { itemId, currentlyDone ->
+                                        if (state.preferences.hapticsEnabled) StrideHaptics.performTick(view)
+                                        viewModel.toggleChecklistItemForDate(itemId, infoDay, currentlyDone)
+                                    },
+                                    onAddJournalForDay = { onOpenJournalComposer(habit, infoDay) },
+                                    thumbnailFile = viewModel::thumbnailFile,
+                                )
                             }
                         }
                     }
@@ -501,9 +639,320 @@ fun HabitDetailScreen(
         NumericLogDialog(
             habit = habit,
             currentValue = existing?.value ?: 0.0,
+            hasExistingLog = existing != null && existing.status != CompletionStatus.SKIPPED_FREE_DAY,
+            colorPhaseContext = detailPhaseContext,
             onConfirmValue = { v -> viewModel.setNumericValueForDate(habit, targetDay, v) },
+            onClearValue = { viewModel.clearNumericValueForDate(habit, targetDay) },
             onDismiss = { numericBackfillEpochDay = null },
         )
+    }
+}
+
+@Composable
+private fun SelectedDayInfoSection(
+    habit: Habit,
+    epochDay: Long,
+    today: LocalDate,
+    firstDayOfWeek: DayOfWeek,
+    completionsByDay: Map<Long, HabitCompletion>,
+    checklistItems: List<ChecklistItem>,
+    checklistDayCompletions: Map<String, Boolean>,
+    journalEntries: List<JournalEntry>,
+    colorPhaseContext: ColorPhaseContext,
+    accentColor: Color,
+    dateFormatter: DateTimeFormatter,
+    onEditDayLog: () -> Unit,
+    onToggleChecklistItem: (String, Boolean) -> Unit,
+    onAddJournalForDay: () -> Unit,
+    thumbnailFile: (String) -> File,
+) {
+    val strideColors = StrideThemeTokens.colors
+    val date = LocalDate.ofEpochDay(epochDay)
+    val completion = completionsByDay[epochDay]
+    val dayState = ScheduleEngine.dayState(habit, date, completionsByDay, firstDayOfWeek)
+    val isFulfilled = ScheduleEngine.isDayFulfilled(habit, date, completion)
+    val isToday = date == today
+    val isRelapse = completion?.status == CompletionStatus.RELAPSE
+    val hasExplicitLog = completion != null && completion.status != CompletionStatus.SKIPPED_FREE_DAY
+    val isAtMostActive = habit.type.isNumeric && habit.targetMode == TargetMode.AT_MOST && dayState != DayScheduleState.BEFORE_START
+
+    val statusText: String
+    val statusColor: Color
+    when {
+        dayState == DayScheduleState.BEFORE_START -> {
+            statusText = "Before habit start"
+            statusColor = strideColors.mutedText
+        }
+        isRelapse -> {
+            statusText = "Relapse"
+            statusColor = strideColors.relapseColor
+        }
+        habit.type == HabitType.QUIT -> {
+            statusText = "Clean"
+            statusColor = accentColor
+        }
+        habit.type.isNumeric && (hasExplicitLog || isAtMostActive) -> {
+            val effectiveVal = completion?.value ?: 0.0
+            val fb = ColorPhaseEngine.evaluateFeedback(habit, effectiveVal)
+            val resolvedHex = ColorPhaseEngine.resolveColorHex(habit, effectiveVal, colorPhaseContext)
+            statusText = if (isFulfilled) "Done · ${fb.label}" else fb.label
+            statusColor = when {
+                resolvedHex != null -> Color(resolvedHex)
+                fb.grade == NumericEvaluationGrade.BAD -> MaterialTheme.colorScheme.error
+                fb.grade == NumericEvaluationGrade.WARNING -> Color(0xFFD97706)
+                isFulfilled -> accentColor
+                else -> strideColors.mutedText
+            }
+        }
+        isFulfilled -> {
+            statusText = "Done"
+            statusColor = accentColor
+        }
+        dayState == DayScheduleState.FREE_REST_DAY -> {
+            statusText = "Off-schedule day"
+            statusColor = strideColors.mutedText
+        }
+        isToday -> {
+            statusText = "Pending"
+            statusColor = strideColors.mutedText
+        }
+        else -> {
+            statusText = "Missed"
+            statusColor = MaterialTheme.colorScheme.error
+        }
+    }
+    val statusTextColor = if (!strideColors.isDark && statusColor.luminance() > 0.55f) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        statusColor
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Date & quick edit button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = date.format(dateFormatter),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(statusColor),
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = statusTextColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onEditDayLog,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                val actionLabel = when {
+                    habit.type.isNumeric || (habit.type == HabitType.QUIT && habit.dailyCap != null) ->
+                        if (hasExplicitLog) "Edit" else "Log"
+                    habit.type == HabitType.QUIT -> if (isRelapse) "Mark Clean" else "Log Relapse"
+                    else -> if (isFulfilled) "Undo" else "Mark Done"
+                }
+                Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        // Exact numeric details (for measured habits or Quit with daily cap)
+        if (habit.type.isNumeric || (habit.type == HabitType.QUIT && habit.dailyCap != null)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val unitSuffix = habit.unit.trim().let { if (it.isEmpty()) "" else " $it" }
+                    val valueLine = when {
+                        hasExplicitLog -> "${formatNumber(completion!!.value)}$unitSuffix"
+                        isAtMostActive -> "0$unitSuffix (no usage logged)"
+                        else -> "No value logged"
+                    }
+                    val targetLine = when {
+                        habit.type == HabitType.QUIT && habit.dailyCap != null ->
+                            "Daily cap: ≤ ${formatNumber(habit.dailyCap)}$unitSuffix"
+                        habit.targetMode == TargetMode.AT_MOST ->
+                            "Limit: ≤ ${formatNumber(habit.targetValue)}$unitSuffix"
+                        habit.targetMode == TargetMode.IDEAL_RANGE ->
+                            "Ideal target: ${formatNumber(habit.targetValue)} ± ${formatNumber(habit.idealTolerance)}$unitSuffix"
+                        else -> "Target: ≥ ${formatNumber(habit.targetValue)}$unitSuffix"
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = valueLine,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (hasExplicitLog && ScheduleEngine.isStretchMet(habit, completion!!.value)) {
+                            Text(
+                                text = "★ Stretch",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Text(
+                        text = targetLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = strideColors.mutedText,
+                    )
+                }
+            }
+        }
+
+        // Sub-checklist state for this day
+        if (checklistItems.isNotEmpty()) {
+            val doneCount = checklistItems.count { checklistDayCompletions[it.id] == true }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Checklist ($doneCount/${checklistItems.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = strideColors.mutedText,
+                    )
+                    if (habit.syncChecklistWithCompletion) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Synced",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accentColor,
+                            )
+                        }
+                    }
+                }
+                checklistItems.forEach { item ->
+                    val checked = checklistDayCompletions[item.id] == true
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { onToggleChecklistItem(item.id, checked) },
+                        )
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None,
+                            color = if (checked) strideColors.mutedText else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Daily Journal for this day
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Daily Journal",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = strideColors.mutedText,
+                )
+                TextButton(
+                    onClick = onAddJournalForDay,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Note", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (journalEntries.isEmpty()) {
+                Text(
+                    text = "No journal note for this day.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = strideColors.mutedText,
+                )
+            } else {
+                journalEntries.forEach { entry ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            entry.moodTag?.takeIf { it.isNotBlank() }?.let { tag ->
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (entry.noteMarkdown.isNotBlank()) {
+                                Text(
+                                    text = entry.noteMarkdown,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (entry.photos.isNotEmpty()) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(entry.photos, key = { it.id }) { photo ->
+                                        AsyncImage(
+                                            model = thumbnailFile(photo.thumbnailFileName),
+                                            contentDescription = "Journal photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

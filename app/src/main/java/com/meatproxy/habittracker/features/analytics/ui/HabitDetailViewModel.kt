@@ -4,12 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meatproxy.habittracker.core.datastore.UserPreferences
 import com.meatproxy.habittracker.core.datastore.UserPreferencesRepository
+import com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext
 import com.meatproxy.habittracker.core.domain.engine.StreakEngine
+import com.meatproxy.habittracker.core.domain.model.ChecklistItem
 import com.meatproxy.habittracker.core.domain.model.Habit
 import com.meatproxy.habittracker.core.domain.model.HabitCompletion
 import com.meatproxy.habittracker.core.domain.model.JournalEntry
 import com.meatproxy.habittracker.core.domain.model.StreakSummary
 import com.meatproxy.habittracker.core.domain.time.DateProvider
+import com.meatproxy.habittracker.features.agenda.data.ChecklistRepository
 import com.meatproxy.habittracker.features.analytics.domain.AnalyticsCalculator
 import com.meatproxy.habittracker.features.analytics.domain.MonthlyBarPoint
 import com.meatproxy.habittracker.features.habits.data.HabitRepository
@@ -40,16 +43,26 @@ data class HabitDetailUiState(
     val selectedMonth: YearMonth = YearMonth.of(1970, 1),
     val monthCells: List<MonthCalendarCell> = emptyList(),
     val completionsByDay: Map<Long, HabitCompletion> = emptyMap(),
+    val checklistItems: List<ChecklistItem> = emptyList(),
+    val checklistCompletionsByDay: Map<Long, Map<String, Boolean>> = emptyMap(),
     val monthlyBars: List<MonthlyBarPoint> = emptyList(),
     val journalEntries: List<JournalEntry> = emptyList(),
+    val journalEntriesByDay: Map<Long, List<JournalEntry>> = emptyMap(),
+    val colorPhaseContext: ColorPhaseContext = ColorPhaseContext(),
     val today: LocalDate = LocalDate.ofEpochDay(0),
     val preferences: UserPreferences = UserPreferences(),
+)
+
+private data class HabitChecklistBundle(
+    val items: List<ChecklistItem>,
+    val completionsByDay: Map<Long, Map<String, Boolean>>,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HabitDetailViewModel @Inject constructor(
     private val habitRepository: HabitRepository,
+    private val checklistRepository: ChecklistRepository,
     private val journalRepository: JournalRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val dateProvider: DateProvider,
@@ -62,19 +75,25 @@ class HabitDetailViewModel @Inject constructor(
         if (id == null) {
             flowOf(HabitDetailUiState(today = dateProvider.today(), selectedMonth = selectedMonth.value))
         } else {
+            val checklistBundleFlow = combine(
+                checklistRepository.observeItemsForHabit(id),
+                checklistRepository.observeCompletionsForHabit(id),
+            ) { items, doneByDay ->
+                HabitChecklistBundle(items, doneByDay)
+            }
             combine(
                 habitRepository.observeHabitById(id),
                 habitRepository.observeCompletionsForHabit(id),
                 journalRepository.observeEntriesForHabit(id),
-                preferencesRepository.preferences,
-                selectedMonth,
-            ) { habit, completions, entries, prefs, month ->
+                checklistBundleFlow,
+                combine(preferencesRepository.preferences, selectedMonth) { prefs, month -> prefs to month },
+            ) { habit, completions, entries, checklistBundle, (prefs, month) ->
                 val today = dateProvider.today()
                 if (habit == null) {
                     HabitDetailUiState(today = today, selectedMonth = month, preferences = prefs)
                 } else {
                     val byDay = completions.associateBy { it.epochDay }
-                    val colorPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
+                    val colorPhaseContext = ColorPhaseContext(
                         defaultPreset = prefs.colorPhasePreset,
                         themeAccentHex = prefs.themeMode.resolvedThemeAccentHex(systemDark = true),
                         applyToAtLeast = prefs.applyColorPhaseToAtLeast,
@@ -102,8 +121,12 @@ class HabitDetailViewModel @Inject constructor(
                             colorPhaseContext = colorPhaseContext,
                         ),
                         completionsByDay = byDay,
+                        checklistItems = checklistBundle.items,
+                        checklistCompletionsByDay = checklistBundle.completionsByDay,
                         monthlyBars = AnalyticsCalculator.monthlyCompletionBars(habit, completions, today, monthCount = 6),
                         journalEntries = entries,
+                        journalEntriesByDay = entries.groupBy { it.epochDay },
+                        colorPhaseContext = colorPhaseContext,
                         today = today,
                         preferences = prefs,
                     )
@@ -123,6 +146,9 @@ class HabitDetailViewModel @Inject constructor(
         if (habitIdFlow.value != habitId) {
             habitIdFlow.value = habitId
             selectedMonth.value = YearMonth.from(dateProvider.today())
+            viewModelScope.launch {
+                habitRepository.reconcileStartDateIfNeeded(habitId)
+            }
         }
     }
 
@@ -146,6 +172,18 @@ class HabitDetailViewModel @Inject constructor(
     fun setNumericValueForDate(habit: Habit, epochDay: Long, value: Double) {
         viewModelScope.launch {
             habitRepository.setNumericValue(habit, epochDay, value)
+        }
+    }
+
+    fun clearNumericValueForDate(habit: Habit, epochDay: Long) {
+        viewModelScope.launch {
+            habitRepository.clearNumericCompletion(habit, epochDay)
+        }
+    }
+
+    fun toggleChecklistItemForDate(checklistItemId: String, epochDay: Long, currentlyCompleted: Boolean) {
+        viewModelScope.launch {
+            checklistRepository.toggleItemCompletion(checklistItemId, epochDay, currentlyCompleted)
         }
     }
 

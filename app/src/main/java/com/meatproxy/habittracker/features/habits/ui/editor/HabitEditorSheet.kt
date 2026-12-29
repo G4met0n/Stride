@@ -167,6 +167,7 @@ fun HabitEditorSheet(
     val initialTimerEnabled = existingHabit?.timerEnabled ?: false
     val initialTimerAutoLog = existingHabit?.timerAutoLog ?: false
     val initialRequireExactInput = existingHabit?.requireExactInput ?: false
+    val initialSyncChecklist = existingHabit?.syncChecklistWithCompletion ?: false
 
     var name by remember { mutableStateOf(initialName) }
     var description by remember { mutableStateOf(initialDescription) }
@@ -193,6 +194,7 @@ fun HabitEditorSheet(
     var timerEnabled by remember { mutableStateOf(initialTimerEnabled) }
     var timerAutoLog by remember { mutableStateOf(initialTimerAutoLog) }
     var requireExactInput by remember { mutableStateOf(initialRequireExactInput) }
+    var syncChecklistWithCompletion by remember { mutableStateOf(initialSyncChecklist) }
     var selectedCategoryIds by remember { mutableStateOf(existingCategoryIds) }
 
     // Sub-checklists editable directly on the habit page (TickOff parity)
@@ -228,6 +230,7 @@ fun HabitEditorSheet(
         timerEnabled != initialTimerEnabled ||
         timerAutoLog != initialTimerAutoLog ||
         requireExactInput != initialRequireExactInput ||
+        syncChecklistWithCompletion != initialSyncChecklist ||
         selectedCategoryIds != existingCategoryIds ||
         checklistItems != existingChecklistItems
 
@@ -315,6 +318,7 @@ fun HabitEditorSheet(
             timerEnabled = effectiveTimerEnabled,
             timerAutoLog = effectiveTimerAutoLog,
             requireExactInput = isNumericType && requireExactInput,
+            syncChecklistWithCompletion = checklistItems.isNotEmpty() && type != HabitType.QUIT && syncChecklistWithCompletion,
             sortOrder = existingHabit?.sortOrder ?: 0,
             isArchived = existingHabit?.isArchived ?: false,
             createdAtEpochMs = existingHabit?.createdAtEpochMs ?: 0L,
@@ -1078,6 +1082,38 @@ fun HabitEditorSheet(
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Add step", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                if (checklistItems.isNotEmpty() && type != HabitType.QUIT) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = strideColors.cardSurface,
+                        border = BorderStroke(1.dp, strideColors.cardBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Sync checklist & habit completion",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "All steps done → marks habit done; marking habit done → checks all steps",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = strideColors.mutedText,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = syncChecklistWithCompletion,
+                                onCheckedChange = { syncChecklistWithCompletion = it },
+                            )
+                        }
                     }
                 }
             }

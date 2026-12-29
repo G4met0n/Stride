@@ -72,14 +72,10 @@ class HabitsViewModel @Inject constructor(
     private val selectedCategoryId = MutableStateFlow<String?>(null)
     private val selectedMonth = MutableStateFlow(YearMonth.from(dateProvider.today()))
 
-    private val today: LocalDate get() = dateProvider.today()
-    private val rangeStartEpochDay: Long = today.minusDays(370).toEpochDay()
-    private val rangeEndEpochDay: Long = today.plusDays(1).toEpochDay()
-
     private val baseDataFlow = combine(
         repository.observeActiveHabits(),
         repository.observeArchivedHabits(),
-        repository.observeCompletionsInRange(rangeStartEpochDay, rangeEndEpochDay),
+        repository.observeAllCompletions(),
         repository.observeCategories(),
         repository.observeHabitCategoryMap(),
     ) { active, archived, completions, categories, catMap ->
@@ -243,8 +239,13 @@ class HabitsViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val savedId = repository.saveHabitWithConversion(habit, categoryIds, conversionMode)
+            val cloned = savedId != habit.id
             val boundChecklist = checklistItems.mapIndexed { idx, item ->
-                item.copy(habitId = savedId, sortOrder = idx)
+                item.copy(
+                    id = if (cloned) java.util.UUID.randomUUID().toString() else item.id,
+                    habitId = savedId,
+                    sortOrder = idx,
+                )
             }
             checklistRepository.replaceItemsForHabit(savedId, boundChecklist)
             if (reminders != null) {

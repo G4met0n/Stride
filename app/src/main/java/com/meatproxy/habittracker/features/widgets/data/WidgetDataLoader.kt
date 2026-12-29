@@ -247,13 +247,10 @@ object WidgetDataLoader {
     ): Flow<WidgetHabitSnapshot?> {
         val ep = entryPoint(context)
         val db = ep.database()
-        val today = ep.dateProvider().today()
-        val rangeStart = today.minusWeeks(weekCount.toLong() + 2).toEpochDay()
-        val rangeEnd = today.plusDays(1).toEpochDay()
 
         return combine(
             db.habitDao().observeActiveHabits(),
-            db.habitCompletionDao().observeCompletionsInRange(rangeStart, rangeEnd),
+            db.habitCompletionDao().observeAllCompletions(),
             ep.userPreferencesRepository().preferences,
         ) { activeEntities, completionEntities, prefs ->
             val currentToday = ep.dateProvider().today()
@@ -300,13 +297,10 @@ object WidgetDataLoader {
     fun observeTodayHabits(context: Context): Flow<List<WidgetHabitSnapshot>> {
         val ep = entryPoint(context)
         val db = ep.database()
-        val today = ep.dateProvider().today()
-        val rangeStart = today.minusDays(65).toEpochDay()
-        val rangeEnd = today.plusDays(1).toEpochDay()
 
         return combine(
             db.habitDao().observeActiveHabits(),
-            db.habitCompletionDao().observeCompletionsInRange(rangeStart, rangeEnd),
+            db.habitCompletionDao().observeAllCompletions(),
             ep.userPreferencesRepository().preferences,
         ) { activeEntities, completionEntities, prefs ->
             val currentToday = ep.dateProvider().today()

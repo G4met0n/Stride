@@ -49,6 +49,8 @@ data class TodayUiState(
     val todayCompletedTasks: List<TaskRowUiModel> = emptyList(),
     val autoCollapseCompleted: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val colorPhaseContext: com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext =
+        com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -121,6 +123,7 @@ class TodayViewModel @Inject constructor(
                     isFreeDay = state == DayScheduleState.FREE_REST_DAY,
                     isRelapse = completion?.status == CompletionStatus.RELAPSE,
                     currentValue = completion?.value ?: 0.0,
+                    hasLoggedCompletion = completion != null && completion.status != CompletionStatus.SKIPPED_FREE_DAY,
                     checklistRows = rows,
                     effectiveMinutesOfDay = effectiveMinutes,
                     tags = hTags,
@@ -155,6 +158,12 @@ class TodayViewModel @Inject constructor(
             val todayDone = taskRows.filter {
                 it.task.isDone && (it.task.dueEpochDay == effectiveEpoch || it.task.completedEpochDay == effectiveEpoch)
             }
+            val colorPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
+                defaultPreset = prefs.colorPhasePreset,
+                themeAccentHex = prefs.themeMode.resolvedThemeAccentHex(systemDark = true),
+                applyToAtLeast = prefs.applyColorPhaseToAtLeast,
+                isDark = prefs.themeMode.resolvedIsDark(systemDark = true),
+            )
 
             TodayUiState(
                 selectedDate = effectiveDate,
@@ -168,6 +177,7 @@ class TodayViewModel @Inject constructor(
                 todayCompletedTasks = todayDone,
                 autoCollapseCompleted = prefs.autoCollapseCompleted,
                 hapticsEnabled = prefs.hapticsEnabled,
+                colorPhaseContext = colorPhaseContext,
             )
         }
     }.stateIn(
@@ -207,6 +217,12 @@ class TodayViewModel @Inject constructor(
     fun setHabitNumeric(habit: Habit, value: Double) {
         viewModelScope.launch {
             habitRepository.setNumericValue(habit, selectedDate.value.toEpochDay(), value)
+        }
+    }
+
+    fun clearHabitNumeric(habit: Habit) {
+        viewModelScope.launch {
+            habitRepository.clearNumericCompletion(habit, selectedDate.value.toEpochDay())
         }
     }
 

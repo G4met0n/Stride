@@ -118,7 +118,7 @@ fun MonthComparisonView(
             ) {
                 items(habits, key = { it.habit.id }) { model ->
                     val accent = HabitColorPalette.fromKey(model.habit.colorKey)
-                    val completedInMonth = model.monthCells.count { it.ratio >= 1f && !it.isFuture }
+                    val completedInMonth = model.monthCells.count { it.isFulfilled && !it.isFuture }
 
                     Surface(
                         modifier = Modifier

@@ -24,6 +24,7 @@ data class MonthCalendarCell(
     val dayOfMonth: Int?, // null = leading/trailing empty slot
     val epochDay: Long?,
     val ratio: Float = 0f,
+    val isFulfilled: Boolean = false,
     val isFreeDay: Boolean = false,
     val isRelapse: Boolean = false,
     val isToday: Boolean = false,
@@ -121,6 +122,7 @@ object HabitGridLayout {
                 dayOfMonth = day,
                 epochDay = epochDay,
                 ratio = if (isFuture) 0f else ScheduleEngine.completionRatio(habit, date, completion),
+                isFulfilled = !isFuture && ScheduleEngine.isDayFulfilled(habit, date, completion),
                 isFreeDay = !isFuture && state == DayScheduleState.FREE_REST_DAY,
                 isRelapse = !isFuture && completion?.status == CompletionStatus.RELAPSE,
                 isToday = epochDay == todayEpoch,
