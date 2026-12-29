@@ -1,0 +1,56 @@
+package com.meatproxy.habittracker.core.database
+
+import android.content.Context
+import androidx.room.Room
+import com.meatproxy.habittracker.core.database.dao.CategoryDao
+import com.meatproxy.habittracker.core.database.dao.ChecklistDao
+import com.meatproxy.habittracker.core.database.dao.HabitCompletionDao
+import com.meatproxy.habittracker.core.database.dao.HabitDao
+import com.meatproxy.habittracker.core.database.dao.JournalDao
+import com.meatproxy.habittracker.core.database.dao.ReminderDao
+import com.meatproxy.habittracker.core.domain.time.DateProvider
+import com.meatproxy.habittracker.core.domain.time.SystemDateProvider
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): StrideDatabase =
+        Room.databaseBuilder(
+            context,
+            StrideDatabase::class.java,
+            StrideDatabase.DATABASE_NAME,
+        )
+            .addMigrations(StrideDatabase.MIGRATION_1_2)
+            .build()
+
+    @Provides
+    fun provideHabitDao(db: StrideDatabase): HabitDao = db.habitDao()
+
+    @Provides
+    fun provideHabitCompletionDao(db: StrideDatabase): HabitCompletionDao = db.habitCompletionDao()
+
+    @Provides
+    fun provideChecklistDao(db: StrideDatabase): ChecklistDao = db.checklistDao()
+
+    @Provides
+    fun provideJournalDao(db: StrideDatabase): JournalDao = db.journalDao()
+
+    @Provides
+    fun provideCategoryDao(db: StrideDatabase): CategoryDao = db.categoryDao()
+
+    @Provides
+    fun provideReminderDao(db: StrideDatabase): ReminderDao = db.reminderDao()
+
+    @Provides
+    @Singleton
+    fun provideDateProvider(): DateProvider = SystemDateProvider()
+}

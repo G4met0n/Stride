@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="150dp"
+    android:viewportWidth="320"
+    android:viewportHeight="150">
+    <path android:fillColor="#17181C" android:pathData="M20,0h280a20,20 0 0,1 20,20v110a20,20 0 0,1 -20,20h-280a20,20 0 0,1 -20,-20v-110a20,20 0 0,1 20,-20z" />
+    <!-- Check pill -->
+    <path android:fillColor="#10B981" android:pathData="M276,14h22a6,6 0 0,1 6,6v22a6,6 0 0,1 -6,6h-22a6,6 0 0,1 -6,-6v-22a6,6 0 0,1 6,-6z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M280,31l5,5l11,-11" />
+    <!-- Title -->
+    <path android:fillColor="#F3F4F6" android:pathData="M18,20h116a4,4 0 0,1 0,8h-116a4,4 0 0,1 0,-8z" />
+    <path android:fillColor="#10B981" android:pathData="M18,34h72a3,3 0 0,1 0,6h-72a3,3 0 0,1 0,-6z" />
+    <!-- Extended heatmap preview tiles -->
+    <path android:fillColor="#2A2D36" android:pathData="M18,56h14v14h-14z M36,56h14v14h-14z M72,56h14v14h-14z M126,56h14v14h-14z M18,74h14v14h-14z M90,74h14v14h-14z M36,92h14v14h-14z M18,110h14v14h-14z" />
+    <path android:fillColor="#065F46" android:pathData="M54,56h14v14h-14z M108,56h14v14h-14z M36,74h14v14h-14z M144,74h14v14h-14z M18,92h14v14h-14z M108,92h14v14h-14z M54,110h14v14h-14z M126,110h14v14h-14z" />
+    <path android:fillColor="#10B981" android:pathData="M90,56h14v14h-14z M144,56h14v14h-14z M180,56h14v14h-14z M216,56h14v14h-14z M54,74h14v14h-14z M72,74h14v14h-14z M126,74h14v14h-14z M180,74h14v14h-14z M234,74h14v14h-14z M54,92h14v14h-14z M72,92h14v14h-14z M126,92h14v14h-14z M162,92h14v14h-14z M198,92h14v14h-14z M234,92h14v14h-14z M36,110h14v14h-14z M72,110h14v14h-14z M90,110h14v14h-14z M162,110h14v14h-14z M216,110h14v14h-14z" />
+    <path android:fillColor="#34D399" android:pathData="M162,56h14v14h-14z M198,56h14v14h-14z M234,56h14v14h-14z M252,56h14v14h-14z M270,56h14v14h-14z M288,56h14v14h-14z M108,74h14v14h-14z M162,74h14v14h-14z M198,74h14v14h-14z M216,74h14v14h-14z M252,74h14v14h-14z M270,74h14v14h-14z M288,74h14v14h-14z M90,92h14v14h-14z M144,92h14v14h-14z M180,92h14v14h-14z M216,92h14v14h-14z M252,92h14v14h-14z M270,92h14v14h-14z M288,92h14v14h-14z M108,110h14v14h-14z M144,110h14v14h-14z M180,110h14v14h-14z M198,110h14v14h-14z M234,110h14v14h-14z M252,110h14v14h-14z M270,110h14v14h-14z M288,110h14v14h-14z" />
+</vector>

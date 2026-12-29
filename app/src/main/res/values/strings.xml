@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Stride</string>
+    <string name="widget_small_label">Habit Heatmap (Small 2×2)</string>
+    <string name="widget_small_desc">Single-habit mini heatmap with tap-to-complete</string>
+    <string name="widget_medium_label">Habit Heatmap (Medium 4×2)</string>
+    <string name="widget_medium_desc">Extended multi-month habit heatmap with tap-to-complete</string>
+    <string name="widget_multi_label">Today\'s Habits (Interactive List)</string>
+    <string name="widget_multi_desc">Check off multiple habits directly from your home screen</string>
+    <string name="shortcut_add_habit_short">Add Habit</string>
+    <string name="shortcut_add_habit_long">Create a new habit</string>
+    <string name="shortcut_today_open_short">Today\'s Habits</string>
+    <string name="shortcut_today_open_long">Jump to today\'s open habits</string>
+</resources>
