@@ -12,13 +12,18 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
@@ -42,30 +47,127 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.meatproxy.habittracker.MainActivity
-import com.meatproxy.habittracker.core.domain.model.HabitType
 import com.meatproxy.habittracker.core.domain.model.TaskItem
+import com.meatproxy.habittracker.core.domain.model.TaskPriority
 import com.meatproxy.habittracker.features.widgets.action.ToggleHabitWidgetAction
 import com.meatproxy.habittracker.features.widgets.action.ToggleTaskWidgetAction
+import com.meatproxy.habittracker.features.widgets.data.WidgetConfig
+import com.meatproxy.habittracker.features.widgets.data.WidgetConfigStore
 import com.meatproxy.habittracker.features.widgets.data.WidgetDataLoader
 import com.meatproxy.habittracker.features.widgets.data.WidgetHabitSnapshot
 import com.meatproxy.habittracker.features.widgets.data.WidgetThemeColors
 import kotlinx.coroutines.flow.first
 
 /**
- * Interactive Today's Tasks Glance Widget (due today + overdue count, tap checkbox to complete).
+ * Today's Tasks Widget (default 4x3, resizable down to 2x2 square):
+ * Uses the unified clean rounded-card aesthetic and follows the active App Theme (or per-widget override).
  */
 class TodayTasksWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = WidgetDataLoader.observeTodayTasks(context).first()
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val initialConfig = WidgetConfigStore.load(context, appWidgetId)
+        val initial = WidgetDataLoader.observeTodayTasks(context, initialConfig.themeMode).first()
         provideContent {
             val prefs = currentState<Preferences>()
             val nonce = prefs[ToggleHabitWidgetAction.WIDGET_REFRESH_NONCE_KEY] ?: 0L
-            val flow = remember(nonce) { WidgetDataLoader.observeTodayTasks(context) }
+            val config = remember(nonce) { WidgetConfigStore.load(context, appWidgetId) }
+            val flow = remember(nonce, config.themeMode) {
+                WidgetDataLoader.observeTodayTasks(context, config.themeMode)
+            }
             val (tasks, overdueCount, theme) = flow.collectAsState(initial = initial).value
-            TodayTasksWidgetContent(context, tasks, overdueCount, theme)
+            val isNarrow = LocalSize.current.width < 200.dp
+            TodayTasksWidgetContent(context, tasks, overdueCount, config, theme, isNarrow)
+        }
+    }
+}
+
+@Composable
+private fun WidgetTaskRowCard(
+    context: Context,
+    task: TaskItem,
+    theme: WidgetThemeColors,
+    showDetails: Boolean,
+    showIndicator: Boolean,
+    isNarrow: Boolean,
+) {
+    val openTasksIntent = Intent(context, MainActivity::class.java).apply {
+        action = MainActivity.ACTION_OPEN_TASKS
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val rowBg = Color(theme.surface)
+    val textPrimary = ColorProvider(Color(if (task.isDone) theme.textMuted else theme.textPrimary))
+    val textMuted = ColorProvider(Color(theme.textMuted))
+    val accent = Color(theme.accent)
+
+    val rowPadH = if (isNarrow) 8.dp else 10.dp
+    val rowPadV = if (isNarrow) 6.dp else 8.dp
+    val btnSize = if (isNarrow) 26.dp else 30.dp
+
+    Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = if (isNarrow) 5.dp else 6.dp)) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(12.dp)
+                .background(rowBg)
+                .padding(horizontal = rowPadH, vertical = rowPadV),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .clickable(actionStartActivity(openTasksIntent)),
+            ) {
+                Text(
+                    text = task.title,
+                    style = TextStyle(
+                        color = textPrimary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (isNarrow) 12.sp else 13.sp,
+                    ),
+                    maxLines = 1,
+                )
+                if (showDetails) {
+                    val subParts = buildList {
+                        if (task.priority != TaskPriority.P4) add(task.priority.label)
+                        task.dueMinutesOfDay?.let { mins -> add("%02d:%02d".format(mins / 60, mins % 60)) }
+                    }
+                    if (subParts.isNotEmpty()) {
+                        Text(
+                            text = subParts.joinToString(" · "),
+                            style = TextStyle(color = textMuted, fontSize = 10.sp),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            if (showIndicator) {
+                Spacer(GlanceModifier.width(if (isNarrow) 6.dp else 8.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .size(btnSize)
+                        .cornerRadius(9.dp)
+                        .background(if (task.isDone) accent else accent.copy(alpha = 0.22f))
+                        .clickable(
+                            actionRunCallback<ToggleTaskWidgetAction>(
+                                actionParametersOf(ToggleTaskWidgetAction.KEY_TASK_ID to task.id),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (task.isDone) "✓" else "",
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
+            }
         }
     }
 }
@@ -75,7 +177,9 @@ private fun TodayTasksWidgetContent(
     context: Context,
     tasks: List<TaskItem>,
     overdueCount: Int,
+    config: WidgetConfig,
     theme: WidgetThemeColors,
+    isNarrow: Boolean,
 ) {
     val openTasksIntent = Intent(context, MainActivity::class.java).apply {
         action = MainActivity.ACTION_OPEN_TASKS
@@ -85,13 +189,16 @@ private fun TodayTasksWidgetContent(
         action = MainActivity.ACTION_QUICK_ADD
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
+    val outerPad = if (isNarrow) 10.dp else 12.dp
+    val doneCount = tasks.count { it.isDone }
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
+            .appWidgetBackground()
+            .cornerRadius(22.dp)
             .background(Color(theme.background))
-            .cornerRadius(18.dp)
-            .padding(12.dp),
+            .padding(outerPad),
     ) {
         Row(
             modifier = GlanceModifier
@@ -100,15 +207,29 @@ private fun TodayTasksWidgetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (overdueCount > 0) "Today's Tasks · $overdueCount overdue" else "Today's Tasks",
-                style = TextStyle(color = ColorProvider(Color(theme.textPrimary)), fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                text = when {
+                    isNarrow -> "Tasks"
+                    overdueCount > 0 -> "Tasks · $overdueCount late"
+                    else -> "Today's Tasks"
+                },
+                style = TextStyle(
+                    color = ColorProvider(Color(theme.textPrimary)),
+                    fontSize = if (isNarrow) 13.sp else 15.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
             )
+            Text(
+                text = "$doneCount/${tasks.size}",
+                style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 11.sp),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(6.dp))
             Box(
                 modifier = GlanceModifier
-                    .size(26.dp)
-                    .background(Color(0xFF10B981))
+                    .size(24.dp)
+                    .background(Color(theme.accent))
                     .cornerRadius(8.dp)
                     .clickable(actionStartActivity(quickAddIntent)),
                 contentAlignment = Alignment.Center,
@@ -116,7 +237,7 @@ private fun TodayTasksWidgetContent(
                 Text("+", style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold))
             }
         }
-        Spacer(GlanceModifier.height(8.dp))
+        Spacer(GlanceModifier.height(if (isNarrow) 6.dp else 8.dp))
 
         if (tasks.isEmpty()) {
             Box(
@@ -133,43 +254,14 @@ private fun TodayTasksWidgetContent(
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                 items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
-                    Box(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Row(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .background(Color(theme.surface))
-                                .cornerRadius(10.dp)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .clickable(
-                                    actionRunCallback<ToggleTaskWidgetAction>(
-                                        actionParametersOf(ToggleTaskWidgetAction.KEY_TASK_ID to task.id),
-                                    ),
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(18.dp)
-                                    .background(if (task.isDone) Color(0xFF10B981) else Color(theme.emptyTile))
-                                    .cornerRadius(5.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (task.isDone) {
-                                    Text("✓", style = TextStyle(color = ColorProvider(Color.White), fontSize = 11.sp, fontWeight = FontWeight.Bold))
-                                }
-                            }
-                            Spacer(GlanceModifier.width(8.dp))
-                            Text(
-                                text = task.title,
-                                style = TextStyle(
-                                    color = ColorProvider(Color(if (task.isDone) theme.textMuted else theme.textPrimary)),
-                                    fontSize = 12.sp,
-                                ),
-                                maxLines = 1,
-                                modifier = GlanceModifier.defaultWeight(),
-                            )
-                        }
-                    }
+                    WidgetTaskRowCard(
+                        context = context,
+                        task = task,
+                        theme = theme,
+                        showDetails = config.showDescription,
+                        showIndicator = config.showCompletionIndicator,
+                        isNarrow = isNarrow,
+                    )
                 }
             }
         }
@@ -177,20 +269,27 @@ private fun TodayTasksWidgetContent(
 }
 
 /**
- * Combined Today Agenda Widget showing ALL active Habits and today's Tasks in a scrollable list.
+ * Combined Today Agenda Widget (default 4x3, resizable down to 2x2 square):
+ * Uses the unified clean rounded-card aesthetic (matching MultiHabitWidget) with full App Theme support.
  */
 class CombinedAgendaWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = WidgetDataLoader.observeCombinedAgenda(context).first()
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val initialConfig = WidgetConfigStore.load(context, appWidgetId)
+        val initial = WidgetDataLoader.observeCombinedAgenda(context, initialConfig.themeMode).first()
         provideContent {
             val prefs = currentState<Preferences>()
             val nonce = prefs[ToggleHabitWidgetAction.WIDGET_REFRESH_NONCE_KEY] ?: 0L
-            val flow = remember(nonce) { WidgetDataLoader.observeCombinedAgenda(context) }
+            val config = remember(nonce) { WidgetConfigStore.load(context, appWidgetId) }
+            val flow = remember(nonce, config.themeMode) {
+                WidgetDataLoader.observeCombinedAgenda(context, config.themeMode)
+            }
             val (habits, tasks, theme) = flow.collectAsState(initial = initial).value
-            CombinedAgendaWidgetContent(context, habits, tasks, theme)
+            val isNarrow = LocalSize.current.width < 200.dp
+            CombinedAgendaWidgetContent(context, habits, tasks, config, theme, isNarrow)
         }
     }
 }
@@ -200,7 +299,9 @@ private fun CombinedAgendaWidgetContent(
     context: Context,
     habits: List<WidgetHabitSnapshot>,
     tasks: List<TaskItem>,
+    config: WidgetConfig,
     theme: WidgetThemeColors,
+    isNarrow: Boolean,
 ) {
     val openTodayIntent = Intent(context, MainActivity::class.java).apply {
         action = MainActivity.ACTION_OPEN_TODAY
@@ -210,13 +311,17 @@ private fun CombinedAgendaWidgetContent(
         action = MainActivity.ACTION_QUICK_ADD
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
+    val outerPad = if (isNarrow) 10.dp else 12.dp
+    val totalCount = habits.size + tasks.size
+    val doneCount = habits.count { it.isCompletedToday && !it.isTodayRelapse } + tasks.count { it.isDone }
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
+            .appWidgetBackground()
+            .cornerRadius(22.dp)
             .background(Color(theme.background))
-            .cornerRadius(18.dp)
-            .padding(12.dp),
+            .padding(outerPad),
     ) {
         Row(
             modifier = GlanceModifier
@@ -225,24 +330,33 @@ private fun CombinedAgendaWidgetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Today · ${habits.count { it.isCompletedToday }}/${habits.size} habits · ${tasks.count { !it.isDone }} tasks",
-                style = TextStyle(color = ColorProvider(Color(theme.textPrimary)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                text = "Today",
+                style = TextStyle(
+                    color = ColorProvider(Color(theme.textPrimary)),
+                    fontSize = if (isNarrow) 14.sp else 15.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
+            )
+            Text(
+                text = "$doneCount/$totalCount",
+                style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
+                maxLines = 1,
             )
             Spacer(GlanceModifier.width(6.dp))
             Box(
                 modifier = GlanceModifier
                     .size(24.dp)
-                    .background(Color(0xFF10B981))
-                    .cornerRadius(7.dp)
+                    .background(Color(theme.accent))
+                    .cornerRadius(8.dp)
                     .clickable(actionStartActivity(quickAddIntent)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("+", style = TextStyle(color = ColorProvider(Color.White), fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                Text("+", style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold))
             }
         }
-        Spacer(GlanceModifier.height(6.dp))
+        Spacer(GlanceModifier.height(if (isNarrow) 6.dp else 8.dp))
 
         if (habits.isEmpty() && tasks.isEmpty()) {
             Box(
@@ -252,109 +366,62 @@ private fun CombinedAgendaWidgetContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No habits or tasks for today",
+                    text = "All clear for today",
                     style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
                 )
             }
         } else {
+            val showSectionLabels = habits.isNotEmpty() && tasks.isNotEmpty()
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                 if (habits.isNotEmpty()) {
-                    item(itemId = -1L) {
-                        Text(
-                            text = "HABITS",
-                            style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            modifier = GlanceModifier.padding(top = 2.dp, bottom = 2.dp),
-                        )
+                    if (showSectionLabels) {
+                        item(itemId = -1L) {
+                            Text(
+                                text = "HABITS",
+                                style = TextStyle(
+                                    color = ColorProvider(Color(theme.textMuted)),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                modifier = GlanceModifier.padding(bottom = 4.dp),
+                            )
+                        }
                     }
                     items(habits, itemId = { ("h-" + it.habit.id).hashCode().toLong() }) { snap ->
-                        val action = if (snap.habit.type == HabitType.BOOLEAN) {
-                            actionRunCallback<ToggleHabitWidgetAction>(
-                                actionParametersOf(ToggleHabitWidgetAction.KEY_HABIT_ID to snap.habit.id),
-                            )
-                        } else {
-                            actionStartActivity(
-                                Intent(context, WidgetQuickLogActivity::class.java).apply {
-                                    putExtra(WidgetQuickLogActivity.EXTRA_HABIT_ID, snap.habit.id)
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                },
-                            )
-                        }
-                        Box(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Row(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .background(Color(theme.surface))
-                                    .cornerRadius(8.dp)
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .clickable(action),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = when {
-                                        snap.isTodayRelapse -> "✕"
-                                        snap.isCompletedToday -> "●"
-                                        else -> "○"
-                                    },
-                                    style = TextStyle(
-                                        color = ColorProvider(if (snap.isTodayRelapse) Color(0xFFEF4444) else Color(0xFF10B981)),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                )
-                                Spacer(GlanceModifier.width(6.dp))
-                                Text(
-                                    text = snap.habit.name,
-                                    style = TextStyle(
-                                        color = ColorProvider(Color(if (snap.isCompletedToday && !snap.isTodayRelapse) theme.textMuted else theme.textPrimary)),
-                                        fontSize = 12.sp,
-                                    ),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight(),
-                                )
-                            }
-                        }
+                        WidgetHabitRowCard(
+                            context = context,
+                            item = snap,
+                            theme = theme,
+                            showSubtitle = config.showDescription,
+                            showIndicator = config.showCompletionIndicator,
+                            isNarrow = isNarrow,
+                        )
                     }
                 }
 
                 if (tasks.isNotEmpty()) {
-                    item(itemId = -2L) {
-                        Text(
-                            text = "TASKS",
-                            style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            modifier = GlanceModifier.padding(top = 6.dp, bottom = 2.dp),
-                        )
+                    if (showSectionLabels) {
+                        item(itemId = -2L) {
+                            Text(
+                                text = "TASKS",
+                                style = TextStyle(
+                                    color = ColorProvider(Color(theme.textMuted)),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                modifier = GlanceModifier.padding(top = 4.dp, bottom = 4.dp),
+                            )
+                        }
                     }
                     items(tasks, itemId = { ("t-" + it.id).hashCode().toLong() }) { task ->
-                        Box(modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                            Row(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .background(Color(theme.surface))
-                                    .cornerRadius(8.dp)
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .clickable(
-                                        actionRunCallback<ToggleTaskWidgetAction>(
-                                            actionParametersOf(ToggleTaskWidgetAction.KEY_TASK_ID to task.id),
-                                        ),
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = if (task.isDone) "☑" else "☐",
-                                    style = TextStyle(color = ColorProvider(Color(0xFF3B82F6)), fontSize = 12.sp),
-                                )
-                                Spacer(GlanceModifier.width(6.dp))
-                                Text(
-                                    text = task.title,
-                                    style = TextStyle(
-                                        color = ColorProvider(Color(if (task.isDone) theme.textMuted else theme.textPrimary)),
-                                        fontSize = 12.sp,
-                                    ),
-                                    maxLines = 1,
-                                    modifier = GlanceModifier.defaultWeight(),
-                                )
-                            }
-                        }
+                        WidgetTaskRowCard(
+                            context = context,
+                            task = task,
+                            theme = theme,
+                            showDetails = config.showDescription,
+                            showIndicator = config.showCompletionIndicator,
+                            isNarrow = isNarrow,
+                        )
                     }
                 }
             }
@@ -369,8 +436,11 @@ class QuickAddWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val theme = WidgetDataLoader.loadTheme(context)
+        val initialAppTheme = WidgetDataLoader.observeAppThemeMode(context).first()
         provideContent {
+            val appTheme by remember { WidgetDataLoader.observeAppThemeMode(context) }
+                .collectAsState(initial = initialAppTheme)
+            val theme = remember(appTheme) { WidgetDataLoader.resolveThemeColors(context, appTheme) }
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {
                 action = MainActivity.ACTION_QUICK_ADD
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -378,8 +448,9 @@ class QuickAddWidget : GlanceAppWidget() {
             Box(
                 modifier = GlanceModifier
                     .fillMaxSize()
+                    .appWidgetBackground()
+                    .cornerRadius(18.dp)
                     .background(Color(theme.background))
-                    .cornerRadius(16.dp)
                     .padding(10.dp)
                     .clickable(actionStartActivity(quickAddIntent)),
                 contentAlignment = Alignment.Center,
@@ -388,7 +459,7 @@ class QuickAddWidget : GlanceAppWidget() {
                     Box(
                         modifier = GlanceModifier
                             .size(28.dp)
-                            .background(Color(0xFF10B981))
+                            .background(Color(theme.accent))
                             .cornerRadius(9.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -408,10 +479,18 @@ class QuickAddWidget : GlanceAppWidget() {
 
 class TodayTasksWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayTasksWidget()
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetConfigStore.delete(context, it) }
+    }
 }
 
 class CombinedAgendaWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CombinedAgendaWidget()
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetConfigStore.delete(context, it) }
+    }
 }
 
 class QuickAddWidgetReceiver : GlanceAppWidgetReceiver() {

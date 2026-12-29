@@ -166,6 +166,7 @@ fun HabitEditorSheet(
         ?: com.meatproxy.habittracker.core.domain.model.ReminderUrgency.STANDARD
     val initialTimerEnabled = existingHabit?.timerEnabled ?: false
     val initialTimerAutoLog = existingHabit?.timerAutoLog ?: false
+    val initialRequireExactInput = existingHabit?.requireExactInput ?: false
 
     var name by remember { mutableStateOf(initialName) }
     var description by remember { mutableStateOf(initialDescription) }
@@ -191,6 +192,7 @@ fun HabitEditorSheet(
     var reminderUrgency by remember { mutableStateOf(initialReminderUrgency) }
     var timerEnabled by remember { mutableStateOf(initialTimerEnabled) }
     var timerAutoLog by remember { mutableStateOf(initialTimerAutoLog) }
+    var requireExactInput by remember { mutableStateOf(initialRequireExactInput) }
     var selectedCategoryIds by remember { mutableStateOf(existingCategoryIds) }
 
     // Sub-checklists editable directly on the habit page (TickOff parity)
@@ -225,6 +227,7 @@ fun HabitEditorSheet(
         reminderUrgency != initialReminderUrgency ||
         timerEnabled != initialTimerEnabled ||
         timerAutoLog != initialTimerAutoLog ||
+        requireExactInput != initialRequireExactInput ||
         selectedCategoryIds != existingCategoryIds ||
         checklistItems != existingChecklistItems
 
@@ -311,6 +314,7 @@ fun HabitEditorSheet(
             reminderUrgency = reminderUrgency,
             timerEnabled = effectiveTimerEnabled,
             timerAutoLog = effectiveTimerAutoLog,
+            requireExactInput = isNumericType && requireExactInput,
             sortOrder = existingHabit?.sortOrder ?: 0,
             isArchived = existingHabit?.isArchived ?: false,
             createdAtEpochMs = existingHabit?.createdAtEpochMs ?: 0L,
@@ -872,6 +876,33 @@ fun HabitEditorSheet(
                                 }
                             }
                         }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, strideColors.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Always ask for exact value", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Hides +1 / -1 steppers and opens direct number input (great for Sleep, Weight, or once-a-day values)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = strideColors.mutedText,
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = requireExactInput,
+                            onCheckedChange = { requireExactInput = it },
+                        )
                     }
                 }
             }

@@ -10,7 +10,7 @@ Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytic
 
 Grab the latest installable APK from **[GitHub Releases](https://github.com/G4met0n/Stride/releases/latest)**:
 
-- **`Stride-v2.0.0.apk`** — R8-minified, resource-shrunk, non-debuggable Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
+- **`Stride-v2.1.0.apk`** — R8-minified, resource-shrunk, non-debuggable Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
 - **`SHA256SUMS.txt`** — Checksum for verifying download integrity:
   ```bash
   sha256sum -c SHA256SUMS.txt
@@ -20,8 +20,13 @@ Grab the latest installable APK from **[GitHub Releases](https://github.com/G4me
 
 ---
 
-## What's New in v2.0.0
+## What's New in v2.1.0
 
+- **Exact-Input Option for Measured Habits:** Enable **"Always ask for exact value"** on any numeric habit (e.g. Sleep, Weight) to hide `+1`/`-1` steppers and open direct number entry so you never accidentally trigger auto-hide mid-increment when logging values above target.
+- **Unified Clean Widget Style & Full Theme Inheritance:** All 6 Jetpack Glance widgets now share the clean rounded-card layout (crisp header, surface cards, right-side rounded-square accent action buttons) and automatically inherit your active App Theme across all 14 Light & Dark themes (with optional per-widget overrides).
+- **True HyperOS-Matched 2×2 Square Widgets:** Uses `appWidgetBackground()` + `22dp` squircle corners + `110dp × 110dp` exact 2×2 cell sizing, and all large list widgets (Multi-Habit, Today's Tasks, Combined Agenda) now resize cleanly down to **2×2**.
+
+### Included from v2.0.0
 - **Unified Today Command Center, Tasks & Daily Planner:** Cleanly separated Habits + Tasks on Today, full To-Do Tasks with P1–P4 priorities, Inbox, Overdue Queue (one-tap Move All to Today / Defer), nested subtasks, relative & fixed recurrence, global `#tag` / `!1` / `tomorrow 5pm` Quick-Add parser, and an hourly time-blocking Planner.
 - **Integrated Focus Timer:** Pomodoro, Countdown, and Stopwatch running via foreground service, optionally enabled per habit with automatic time-unit logging (`sec` / `min` / `h`) and visible Focus Session history in Stats.
 - **Upgraded Habit Evaluation & Color Phase Presets:**

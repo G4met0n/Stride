@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.meatproxy.habittracker.features.widgets.ui.WidgetConfigActivity"
     android:description="@string/widget_tasks_desc"
-    android:minWidth="180dp"
-    android:minHeight="140dp"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
     android:minResizeWidth="110dp"
     android:minResizeHeight="110dp"
     android:previewLayout="@layout/widget_preview_multi"
@@ -10,4 +11,5 @@
     android:targetCellWidth="4"
     android:targetCellHeight="3"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />

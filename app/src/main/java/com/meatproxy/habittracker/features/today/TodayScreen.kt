@@ -580,7 +580,25 @@ private fun TodayHabitCard(
                         }
                     }
 
-                    if (item.habit.type.isNumeric) {
+                    if (item.habit.type.isNumeric && item.habit.requireExactInput) {
+                        val hasVal = item.currentValue > 0.0 ||
+                            item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+                        OutlinedButton(
+                            onClick = onOpenNumeric,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = if (hasVal) {
+                                    "${formatNumber(item.currentValue)}${item.habit.unit.trim().let { if (it.isEmpty()) "" else " $it" }}"
+                                } else {
+                                    "Log"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isDone) accent.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    } else if (item.habit.type.isNumeric) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = { onStep(-1.0) },

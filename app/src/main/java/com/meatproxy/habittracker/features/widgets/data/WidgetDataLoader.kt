@@ -48,6 +48,7 @@ data class WidgetThemeColors(
     val emptyTile: Int,
     val freeDayDot: Int,
     val isDark: Boolean,
+    val accent: Int = Color.parseColor("#10B981"),
 )
 
 data class WidgetHabitSnapshot(
@@ -64,6 +65,24 @@ object WidgetDataLoader {
     fun entryPoint(context: Context): WidgetEntryPoint =
         EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
 
+    fun observeAppThemeMode(context: Context): Flow<ThemeMode> =
+        kotlinx.coroutines.flow.flow {
+            entryPoint(context).userPreferencesRepository().preferences.collect { emit(it.themeMode) }
+        }
+
+    /**
+     * Resolves the effective widget colors: when [widgetOverride] is [ThemeMode.SYSTEM] (default),
+     * the widget automatically follows the user's selected [appTheme] from Settings.
+     */
+    fun resolveEffectiveThemeColors(
+        context: Context,
+        widgetOverride: ThemeMode,
+        appTheme: ThemeMode,
+    ): WidgetThemeColors {
+        val chosen = if (widgetOverride == ThemeMode.SYSTEM) appTheme else widgetOverride
+        return resolveThemeColors(context, chosen)
+    }
+
     fun resolveThemeColors(context: Context, mode: ThemeMode): WidgetThemeColors {
         val systemNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -72,6 +91,7 @@ object WidgetDataLoader {
         } else {
             mode
         }
+        val accentHex = effective.resolvedThemeAccentHex(systemNight).toInt()
         return when (effective) {
             ThemeMode.OLED_BLACK -> WidgetThemeColors(
                 background = Color.BLACK,
@@ -81,6 +101,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#1A1A20"),
                 freeDayDot = Color.parseColor("#5A6070"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_MIDNIGHT -> WidgetThemeColors(
                 background = Color.parseColor("#0B1220"),
@@ -90,6 +111,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#1B2B47"),
                 freeDayDot = Color.parseColor("#647D9E"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_NORD -> WidgetThemeColors(
                 background = Color.parseColor("#242933"),
@@ -99,6 +121,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#3B4252"),
                 freeDayDot = Color.parseColor("#7B88A1"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_FOREST -> WidgetThemeColors(
                 background = Color.parseColor("#0B140F"),
@@ -108,6 +131,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#1A2E24"),
                 freeDayDot = Color.parseColor("#628571"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_PLUM -> WidgetThemeColors(
                 background = Color.parseColor("#120D1A"),
@@ -117,6 +141,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#281E3A"),
                 freeDayDot = Color.parseColor("#8371A3"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_EMBER -> WidgetThemeColors(
                 background = Color.parseColor("#140F0C"),
@@ -126,6 +151,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#2E221B"),
                 freeDayDot = Color.parseColor("#8C7362"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK_CRIMSON -> WidgetThemeColors(
                 background = Color.parseColor("#140E11"),
@@ -135,6 +161,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#2E1F27"),
                 freeDayDot = Color.parseColor("#8F6C7D"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.DARK -> WidgetThemeColors(
                 background = Color.parseColor("#17181C"),
@@ -144,6 +171,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#2A2D36"),
                 freeDayDot = Color.parseColor("#6B7280"),
                 isDark = true,
+                accent = accentHex,
             )
             ThemeMode.LIGHT_PAPER -> WidgetThemeColors(
                 background = Color.parseColor("#FAF6EE"),
@@ -153,6 +181,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#EDE5D8"),
                 freeDayDot = Color.parseColor("#A69885"),
                 isDark = false,
+                accent = accentHex,
             )
             ThemeMode.LIGHT_OCEAN -> WidgetThemeColors(
                 background = Color.parseColor("#F5FAFD"),
@@ -162,6 +191,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#E3EDF6"),
                 freeDayDot = Color.parseColor("#8EA5BD"),
                 isDark = false,
+                accent = accentHex,
             )
             ThemeMode.LIGHT_SAGE -> WidgetThemeColors(
                 background = Color.parseColor("#F5FAF7"),
@@ -171,6 +201,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#E2EFE7"),
                 freeDayDot = Color.parseColor("#8DA696"),
                 isDark = false,
+                accent = accentHex,
             )
             ThemeMode.LIGHT_LAVENDER -> WidgetThemeColors(
                 background = Color.parseColor("#F8F6FC"),
@@ -180,6 +211,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#EAE4F7"),
                 freeDayDot = Color.parseColor("#9C91B8"),
                 isDark = false,
+                accent = accentHex,
             )
             ThemeMode.LIGHT_ROSE -> WidgetThemeColors(
                 background = Color.parseColor("#FDF6F8"),
@@ -189,6 +221,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#F5E5EA"),
                 freeDayDot = Color.parseColor("#B8919E"),
                 isDark = false,
+                accent = accentHex,
             )
             ThemeMode.LIGHT, ThemeMode.SYSTEM -> WidgetThemeColors(
                 background = Color.WHITE,
@@ -198,6 +231,7 @@ object WidgetDataLoader {
                 emptyTile = Color.parseColor("#EBEDF0"),
                 freeDayDot = Color.parseColor("#9AA3B2"),
                 isDark = false,
+                accent = accentHex,
             )
         }
     }
@@ -356,7 +390,10 @@ object WidgetDataLoader {
         return bmp
     }
 
-    fun observeTodayTasks(context: Context): Flow<Triple<List<com.meatproxy.habittracker.core.domain.model.TaskItem>, Int, WidgetThemeColors>> {
+    fun observeTodayTasks(
+        context: Context,
+        widgetOverride: ThemeMode = ThemeMode.SYSTEM,
+    ): Flow<Triple<List<com.meatproxy.habittracker.core.domain.model.TaskItem>, Int, WidgetThemeColors>> {
         val ep = entryPoint(context)
         return combine(
             ep.taskRepository().observeActiveTasks(),
@@ -366,7 +403,7 @@ object WidgetDataLoader {
             val todayTasks = allTasks.filter { it.dueEpochDay == todayEpoch }
                 .sortedWith(compareBy<com.meatproxy.habittracker.core.domain.model.TaskItem> { it.isDone }.thenBy { it.priority.level })
             val overdueCount = allTasks.count { !it.isDone && it.dueEpochDay != null && it.dueEpochDay < todayEpoch }
-            val theme = resolveThemeColors(context, prefs.themeMode)
+            val theme = resolveEffectiveThemeColors(context, widgetOverride, prefs.themeMode)
             Triple(todayTasks, overdueCount, theme)
         }
     }
@@ -376,7 +413,10 @@ object WidgetDataLoader {
         return resolveThemeColors(context, prefs.themeMode)
     }
 
-    fun observeCombinedAgenda(context: Context): Flow<Triple<List<WidgetHabitSnapshot>, List<com.meatproxy.habittracker.core.domain.model.TaskItem>, WidgetThemeColors>> {
+    fun observeCombinedAgenda(
+        context: Context,
+        widgetOverride: ThemeMode = ThemeMode.SYSTEM,
+    ): Flow<Triple<List<WidgetHabitSnapshot>, List<com.meatproxy.habittracker.core.domain.model.TaskItem>, WidgetThemeColors>> {
         val ep = entryPoint(context)
         return combine(
             observeTodayHabits(context),
@@ -386,7 +426,7 @@ object WidgetDataLoader {
             val todayEpoch = ep.dateProvider().today().toEpochDay()
             val todayTasks = allTasks.filter { it.dueEpochDay == todayEpoch }
                 .sortedWith(compareBy<com.meatproxy.habittracker.core.domain.model.TaskItem> { it.isDone }.thenBy { it.priority.level })
-            val theme = resolveThemeColors(context, prefs.themeMode)
+            val theme = resolveEffectiveThemeColors(context, widgetOverride, prefs.themeMode)
             Triple(habits, todayTasks, theme)
         }
     }

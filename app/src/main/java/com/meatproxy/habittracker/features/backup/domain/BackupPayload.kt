@@ -55,6 +55,7 @@ data class BackupHabit(
     val reminderUrgency: Int = 1,
     val timerEnabled: Boolean = false,
     val timerAutoLog: Boolean = false,
+    val requireExactInput: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long = 0L,

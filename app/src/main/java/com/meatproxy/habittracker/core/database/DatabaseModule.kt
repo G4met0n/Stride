@@ -33,6 +33,7 @@ object DatabaseModule {
                 StrideDatabase.MIGRATION_1_2,
                 StrideDatabase.MIGRATION_2_3,
                 StrideDatabase.MIGRATION_3_4,
+                StrideDatabase.MIGRATION_4_5,
             )
             .build()
 

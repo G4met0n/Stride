@@ -218,7 +218,26 @@ fun CompactListView(
                                     Spacer(Modifier.width(8.dp))
                                 }
 
-                                if (model.habit.type.isNumeric) {
+                                if (model.habit.type.isNumeric && model.habit.requireExactInput) {
+                                    val hasVal = model.todayValue > 0.0 ||
+                                        model.isTodayLogged ||
+                                        model.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = { onOpenNumericDialog(model) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (hasVal) {
+                                                "${formatNumber(model.todayValue)}${model.habit.unit.trim().let { if (it.isEmpty()) "" else " $it" }}"
+                                            } else {
+                                                "Log"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (model.streak.isCompletedToday) accent.primary else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                } else if (model.habit.type.isNumeric) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {

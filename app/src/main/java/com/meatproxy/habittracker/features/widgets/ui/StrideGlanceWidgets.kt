@@ -25,6 +25,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity as appWidgetActionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
@@ -50,6 +51,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.meatproxy.habittracker.MainActivity
 import com.meatproxy.habittracker.core.designsystem.palette.HabitColorPalette
+import com.meatproxy.habittracker.core.designsystem.theme.ThemeMode
 import com.meatproxy.habittracker.core.domain.model.Habit
 import com.meatproxy.habittracker.core.domain.model.HabitType
 import com.meatproxy.habittracker.features.habits.ui.components.formatNumber
@@ -59,6 +61,7 @@ import com.meatproxy.habittracker.features.widgets.data.WidgetConfigStore
 import com.meatproxy.habittracker.features.widgets.data.WidgetDataLoader
 import com.meatproxy.habittracker.features.widgets.data.WidgetHabitSnapshot
 import com.meatproxy.habittracker.features.widgets.data.WidgetThemeColors
+import kotlinx.coroutines.flow.first
 
 private fun buildCompleteAction(context: Context, habit: Habit): Action {
     return if (habit.type == HabitType.BOOLEAN) {
@@ -75,30 +78,39 @@ private fun buildCompleteAction(context: Context, habit: Habit): Action {
 }
 
 /**
- * Small Single-Habit Widget (2x2):
- * Collects live Room Flow inside provideContent so any check-in updates RemoteViews instantaneously.
+ * Small Single-Habit Widget (2x2 square matching HyperOS official 2x2 widgets):
+ * Uses SizeMode.Exact + appWidgetBackground(), follows the active App Theme by default,
+ * and collects live Room Flow for instantaneous updates.
  */
 class SmallHabitWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val initialConfig = WidgetConfigStore.load(context, appWidgetId)
-        val initialSnapshot = WidgetDataLoader.loadSingleHabit(context, initialConfig.habitId, weekCount = 10)
+        val initialAppTheme = WidgetDataLoader.observeAppThemeMode(context).first()
+        val initialSnapshot = WidgetDataLoader.loadSingleHabit(context, initialConfig.habitId, weekCount = 8)
 
         provideContent {
             val nonce = currentState<Preferences>()[ToggleHabitWidgetAction.WIDGET_REFRESH_NONCE_KEY] ?: 0L
             val config = remember(nonce) { WidgetConfigStore.load(context, appWidgetId) }
-            val theme = remember(config.themeMode, nonce) {
-                WidgetDataLoader.resolveThemeColors(context, config.themeMode)
+            val appTheme by remember { WidgetDataLoader.observeAppThemeMode(context) }
+                .collectAsState(initial = initialAppTheme)
+            val theme = remember(config.themeMode, appTheme, nonce) {
+                WidgetDataLoader.resolveEffectiveThemeColors(context, config.themeMode, appTheme)
             }
-            val snapshotFlow = remember(config.habitId) {
-                WidgetDataLoader.observeSingleHabit(context, config.habitId, weekCount = 10)
+            val size = LocalSize.current
+            val weeks = if (size.width >= 220.dp) 14 else 8
+            val snapshotFlow = remember(config.habitId, weeks) {
+                WidgetDataLoader.observeSingleHabit(context, config.habitId, weekCount = weeks)
             }
             val snapshot by snapshotFlow.collectAsState(initial = initialSnapshot)
-            val bitmap = remember(snapshot, theme) {
+            val bmpW = (size.width.value.coerceIn(110f, 360f) * 2.4f).toInt()
+            val bmpH = ((size.height.value - 54f).coerceIn(72f, 260f) * 2.4f).toInt()
+            val bitmap = remember(snapshot, theme, bmpW, bmpH) {
                 snapshot?.let {
-                    WidgetDataLoader.renderHeatmapBitmap(it.habit, it.heatmapWeeks, theme, widthPx = 360, heightPx = 220)
+                    WidgetDataLoader.renderHeatmapBitmap(it.habit, it.heatmapWeeks, theme, widthPx = bmpW, heightPx = bmpH)
                 }
             }
 
@@ -115,30 +127,38 @@ class SmallHabitWidget : GlanceAppWidget() {
 }
 
 /**
- * Medium Single-Habit Widget (4x2):
- * Collects live Room Flow inside provideContent for instant updates.
+ * Medium Single-Habit Widget (4x2 default, resizable down to 2x2):
+ * Follows the active App Theme by default and collects live Room Flow for instant updates.
  */
 class MediumHabitWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val initialConfig = WidgetConfigStore.load(context, appWidgetId)
+        val initialAppTheme = WidgetDataLoader.observeAppThemeMode(context).first()
         val initialSnapshot = WidgetDataLoader.loadSingleHabit(context, initialConfig.habitId, weekCount = 24)
 
         provideContent {
             val nonce = currentState<Preferences>()[ToggleHabitWidgetAction.WIDGET_REFRESH_NONCE_KEY] ?: 0L
             val config = remember(nonce) { WidgetConfigStore.load(context, appWidgetId) }
-            val theme = remember(config.themeMode, nonce) {
-                WidgetDataLoader.resolveThemeColors(context, config.themeMode)
+            val appTheme by remember { WidgetDataLoader.observeAppThemeMode(context) }
+                .collectAsState(initial = initialAppTheme)
+            val theme = remember(config.themeMode, appTheme, nonce) {
+                WidgetDataLoader.resolveEffectiveThemeColors(context, config.themeMode, appTheme)
             }
-            val snapshotFlow = remember(config.habitId) {
-                WidgetDataLoader.observeSingleHabit(context, config.habitId, weekCount = 24)
+            val size = LocalSize.current
+            val weeks = if (size.width < 200.dp) 8 else 24
+            val snapshotFlow = remember(config.habitId, weeks) {
+                WidgetDataLoader.observeSingleHabit(context, config.habitId, weekCount = weeks)
             }
             val snapshot by snapshotFlow.collectAsState(initial = initialSnapshot)
-            val bitmap = remember(snapshot, theme) {
+            val bmpW = (size.width.value.coerceIn(110f, 400f) * 2.4f).toInt()
+            val bmpH = ((size.height.value - 54f).coerceIn(72f, 240f) * 2.4f).toInt()
+            val bitmap = remember(snapshot, theme, bmpW, bmpH) {
                 snapshot?.let {
-                    WidgetDataLoader.renderHeatmapBitmap(it.habit, it.heatmapWeeks, theme, widthPx = 760, heightPx = 210)
+                    WidgetDataLoader.renderHeatmapBitmap(it.habit, it.heatmapWeeks, theme, widthPx = bmpW, heightPx = bmpH)
                 }
             }
 
@@ -148,15 +168,15 @@ class MediumHabitWidget : GlanceAppWidget() {
                 heatmapBitmap = bitmap,
                 config = config,
                 theme = theme,
-                showExtendedHeader = true,
+                showExtendedHeader = size.width >= 200.dp,
             )
         }
     }
 }
 
 /**
- * Multi-Habit Interactive List Widget (default 4x3, resizable down to 2x3):
- * Uses SizeMode.Exact to adapt cleanly to narrow 2x3 widths and collects live Room Flow for instant updates.
+ * Multi-Habit Interactive List Widget (default 4x3, resizable down to 2x2 square):
+ * Uses the clean rounded-card aesthetic and automatically follows the active App Theme.
  */
 class MultiHabitWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
@@ -164,15 +184,18 @@ class MultiHabitWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        val initialAppTheme = WidgetDataLoader.observeAppThemeMode(context).first()
         val initialHabits = WidgetDataLoader.loadTodayHabits(context)
 
         provideContent {
             val nonce = currentState<Preferences>()[ToggleHabitWidgetAction.WIDGET_REFRESH_NONCE_KEY] ?: 0L
             val config = remember(nonce) { WidgetConfigStore.load(context, appWidgetId) }
-            val theme = remember(config.themeMode, nonce) {
-                WidgetDataLoader.resolveThemeColors(context, config.themeMode)
+            val appTheme by remember { WidgetDataLoader.observeAppThemeMode(context) }
+                .collectAsState(initial = initialAppTheme)
+            val theme = remember(config.themeMode, appTheme, nonce) {
+                WidgetDataLoader.resolveEffectiveThemeColors(context, config.themeMode, appTheme)
             }
-            val habitsFlow = remember { WidgetDataLoader.observeTodayHabits(context) }
+            val habitsFlow = remember(nonce) { WidgetDataLoader.observeTodayHabits(context) }
             val habits by habitsFlow.collectAsState(initial = initialHabits)
 
             val size = LocalSize.current
@@ -205,7 +228,8 @@ private fun SingleHabitWidgetContent(
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(20.dp)
+            .appWidgetBackground()
+            .cornerRadius(22.dp)
             .background(bg)
             .clickable(actionStartActivity<MainActivity>())
             .padding(12.dp),
@@ -236,7 +260,7 @@ private fun SingleHabitWidgetContent(
                         )
                         val sub = buildString {
                             append("🔥 ${snapshot.streak.currentStreak}d")
-                            if (snapshot.habit.type == HabitType.COUNTED || snapshot.habit.type == HabitType.MEASURABLE || snapshot.habit.type == HabitType.DURATION) {
+                            if (snapshot.habit.type.isNumeric) {
                                 append(" · ${formatNumber(snapshot.todayValue)}/${formatNumber(snapshot.habit.targetValue)}${snapshot.habit.unit}")
                             } else if (snapshot.habit.type == HabitType.QUIT && snapshot.habit.dailyCap != null) {
                                 append(" · ${formatNumber(snapshot.todayValue)}/${formatNumber(snapshot.habit.dailyCap)}${snapshot.habit.unit}")
@@ -255,7 +279,7 @@ private fun SingleHabitWidgetContent(
                         Spacer(GlanceModifier.width(8.dp))
                         Box(
                             modifier = GlanceModifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .cornerRadius(10.dp)
                                 .background(
                                     when {
@@ -267,9 +291,7 @@ private fun SingleHabitWidgetContent(
                                 .clickable(buildCompleteAction(context, snapshot.habit)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val isNumericDisplay = snapshot.habit.type == HabitType.COUNTED ||
-                                snapshot.habit.type == HabitType.MEASURABLE ||
-                                snapshot.habit.type == HabitType.DURATION ||
+                            val isNumericDisplay = snapshot.habit.type.isNumeric ||
                                 (snapshot.habit.type == HabitType.QUIT && snapshot.habit.dailyCap != null)
                             val label = when {
                                 snapshot.isTodayRelapse -> "✕"
@@ -283,7 +305,7 @@ private fun SingleHabitWidgetContent(
                                 style = TextStyle(
                                     color = ColorProvider(if (isDone || snapshot.isTodayRelapse) Color.White else accent),
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = if (label.length > 2) 11.sp else 15.sp,
+                                    fontSize = if (label.length > 2) 10.sp else 14.sp,
                                 ),
                             )
                         }
@@ -307,6 +329,118 @@ private fun SingleHabitWidgetContent(
 }
 
 @Composable
+internal fun WidgetHabitRowCard(
+    context: Context,
+    item: WidgetHabitSnapshot,
+    theme: WidgetThemeColors,
+    showSubtitle: Boolean,
+    showIndicator: Boolean,
+    isNarrow: Boolean,
+) {
+    val rowBg = Color(theme.surface)
+    val textPrimary = ColorProvider(Color(theme.textPrimary))
+    val textMuted = ColorProvider(Color(theme.textMuted))
+    val accent = HabitColorPalette.fromKey(item.habit.colorKey).primary
+    val isDone = item.isCompletedToday && !item.isTodayRelapse
+
+    val rowPadH = if (isNarrow) 8.dp else 10.dp
+    val rowPadV = if (isNarrow) 6.dp else 8.dp
+    val btnSize = if (isNarrow) 26.dp else 30.dp
+
+    Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = if (isNarrow) 5.dp else 6.dp)) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(12.dp)
+                .background(rowBg)
+                .padding(horizontal = rowPadH, vertical = rowPadV),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .clickable(actionStartActivity<MainActivity>()),
+            ) {
+                Text(
+                    text = item.habit.name,
+                    style = TextStyle(
+                        color = textPrimary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (isNarrow) 12.sp else 13.sp,
+                    ),
+                    maxLines = 1,
+                )
+                if (showSubtitle) {
+                    val sub = when {
+                        item.habit.type.isNumeric -> {
+                            val targetStr = if (item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST) {
+                                "≤${formatNumber(item.habit.targetValue)}"
+                            } else {
+                                formatNumber(item.habit.targetValue)
+                            }
+                            if (isNarrow) {
+                                "${formatNumber(item.todayValue)}/$targetStr${item.habit.unit}"
+                            } else {
+                                "${formatNumber(item.todayValue)}/$targetStr ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
+                            }
+                        }
+                        item.habit.type == HabitType.QUIT && item.habit.dailyCap != null -> {
+                            if (isNarrow) {
+                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)}${item.habit.unit}"
+                            } else {
+                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
+                            }
+                        }
+                        else -> "🔥 ${item.streak.currentStreak}d"
+                    }
+                    Text(
+                        text = sub,
+                        style = TextStyle(color = textMuted, fontSize = 10.sp),
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (showIndicator) {
+                Spacer(GlanceModifier.width(if (isNarrow) 6.dp else 8.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .size(btnSize)
+                        .cornerRadius(9.dp)
+                        .background(
+                            when {
+                                item.isTodayRelapse -> Color(0xFFEF4444)
+                                isDone -> accent
+                                else -> accent.copy(alpha = 0.22f)
+                            },
+                        )
+                        .clickable(buildCompleteAction(context, item.habit)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val isNumericDisplay = item.habit.type.isNumeric ||
+                        (item.habit.type == HabitType.QUIT && item.habit.dailyCap != null)
+                    val label = when {
+                        item.isTodayRelapse -> "✕"
+                        isDone -> "✓"
+                        isNumericDisplay && item.todayValue > 0.0 ->
+                            formatNumber(item.todayValue)
+                        else -> "+"
+                    }
+                    Text(
+                        text = label,
+                        style = TextStyle(
+                            color = ColorProvider(if (isDone || item.isTodayRelapse) Color.White else accent),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (label.length > 2) 10.sp else 13.sp,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MultiHabitWidgetContent(
     context: Context,
     habits: List<WidgetHabitSnapshot>,
@@ -315,19 +449,15 @@ private fun MultiHabitWidgetContent(
     isNarrow: Boolean,
 ) {
     val bg = Color(theme.background)
-    val rowBg = Color(theme.surface)
     val textPrimary = ColorProvider(Color(theme.textPrimary))
     val textMuted = ColorProvider(Color(theme.textMuted))
-
-    val outerPad = if (isNarrow) 8.dp else 12.dp
-    val rowPadH = if (isNarrow) 7.dp else 10.dp
-    val rowPadV = if (isNarrow) 6.dp else 8.dp
-    val btnSize = if (isNarrow) 26.dp else 30.dp
+    val outerPad = if (isNarrow) 10.dp else 12.dp
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(20.dp)
+            .appWidgetBackground()
+            .cornerRadius(22.dp)
             .background(bg)
             .padding(outerPad),
     ) {
@@ -342,7 +472,7 @@ private fun MultiHabitWidgetContent(
                 style = TextStyle(
                     color = textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (isNarrow) 13.sp else 14.sp,
+                    fontSize = if (isNarrow) 13.sp else 15.sp,
                 ),
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
@@ -350,7 +480,7 @@ private fun MultiHabitWidgetContent(
             val doneCount = habits.count { it.isCompletedToday && !it.isTodayRelapse }
             Text(
                 text = "$doneCount/${habits.size}",
-                style = TextStyle(color = textMuted, fontSize = 11.sp),
+                style = TextStyle(color = textMuted, fontSize = 12.sp),
                 maxLines = 1,
             )
         }
@@ -373,97 +503,14 @@ private fun MultiHabitWidgetContent(
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                 items(habits, itemId = { it.habit.id.hashCode().toLong() }) { item ->
-                    val accent = HabitColorPalette.fromKey(item.habit.colorKey).primary
-                    val isDone = item.isCompletedToday && !item.isTodayRelapse
-
-                    Column(modifier = GlanceModifier.fillMaxWidth().padding(bottom = if (isNarrow) 5.dp else 6.dp)) {
-                        Row(
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .cornerRadius(12.dp)
-                                .background(rowBg)
-                                .padding(horizontal = rowPadH, vertical = rowPadV),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .clickable(actionStartActivity<MainActivity>()),
-                            ) {
-                                Text(
-                                    text = item.habit.name,
-                                    style = TextStyle(
-                                        color = textPrimary,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = if (isNarrow) 12.sp else 13.sp,
-                                    ),
-                                    maxLines = 1,
-                                )
-                                if (config.showDescription) {
-                                    val sub = when {
-                                        item.habit.type == HabitType.COUNTED || item.habit.type == HabitType.MEASURABLE || item.habit.type == HabitType.DURATION -> {
-                                            if (isNarrow) {
-                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)}${item.habit.unit}"
-                                            } else {
-                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
-                                            }
-                                        }
-                                        item.habit.type == HabitType.QUIT && item.habit.dailyCap != null -> {
-                                            if (isNarrow) {
-                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)}${item.habit.unit}"
-                                            } else {
-                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
-                                            }
-                                        }
-                                        else -> "🔥 ${item.streak.currentStreak}d"
-                                    }
-                                    Text(
-                                        text = sub,
-                                        style = TextStyle(color = textMuted, fontSize = 10.sp),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-
-                            if (config.showCompletionIndicator) {
-                                Spacer(GlanceModifier.width(if (isNarrow) 5.dp else 8.dp))
-                                Box(
-                                    modifier = GlanceModifier
-                                        .size(btnSize)
-                                        .cornerRadius(8.dp)
-                                        .background(
-                                            when {
-                                                item.isTodayRelapse -> Color(0xFFEF4444)
-                                                isDone -> accent
-                                                else -> accent.copy(alpha = 0.22f)
-                                            },
-                                        )
-                                        .clickable(buildCompleteAction(context, item.habit)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    val isNumericDisplay = item.habit.type == HabitType.COUNTED ||
-                                        item.habit.type == HabitType.MEASURABLE ||
-                                        item.habit.type == HabitType.DURATION ||
-                                        (item.habit.type == HabitType.QUIT && item.habit.dailyCap != null)
-                                    val label = when {
-                                        item.isTodayRelapse -> "✕"
-                                        isDone -> "✓"
-                                        isNumericDisplay && item.todayValue > 0.0 ->
-                                            formatNumber(item.todayValue)
-                                        else -> "+"
-                                    }
-                                    Text(
-                                        text = label,
-                                        style = TextStyle(
-                                            color = ColorProvider(if (isDone || item.isTodayRelapse) Color.White else accent),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = if (label.length > 2) 10.sp else 13.sp,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    WidgetHabitRowCard(
+                        context = context,
+                        item = item,
+                        theme = theme,
+                        showSubtitle = config.showDescription,
+                        showIndicator = config.showCompletionIndicator,
+                        isNarrow = isNarrow,
+                    )
                 }
             }
         }

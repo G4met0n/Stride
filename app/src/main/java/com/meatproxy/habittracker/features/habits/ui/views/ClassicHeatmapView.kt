@@ -141,7 +141,8 @@ fun ClassicHeatmapView(
                         hapticsEnabled = hapticsEnabled,
                         isDragging = isDragging,
                         onToggleToday = {
-                            if (item.habit.type == HabitType.MEASURABLE ||
+                            if (item.habit.requireExactInput ||
+                                item.habit.type == HabitType.MEASURABLE ||
                                 item.habit.type == HabitType.DURATION ||
                                 (item.habit.type == HabitType.QUIT && item.habit.dailyCap != null)
                             ) {

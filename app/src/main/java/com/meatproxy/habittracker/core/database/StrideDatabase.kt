@@ -48,7 +48,7 @@ import com.meatproxy.habittracker.core.database.entity.TaskEntity
         SubItemEntity::class,
         FocusSessionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(StrideTypeConverters::class)
@@ -210,6 +210,12 @@ abstract class StrideDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE habits ADD COLUMN timer_enabled INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE habits ADD COLUMN timer_auto_log INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE habits ADD COLUMN require_exact_input INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

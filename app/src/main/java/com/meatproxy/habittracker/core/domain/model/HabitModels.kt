@@ -173,6 +173,7 @@ data class Habit(
     val reminderUrgency: ReminderUrgency = ReminderUrgency.STANDARD,
     val timerEnabled: Boolean = false,
     val timerAutoLog: Boolean = false,
+    val requireExactInput: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long = 0L,

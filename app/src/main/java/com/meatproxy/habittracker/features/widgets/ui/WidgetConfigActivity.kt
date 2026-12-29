@@ -220,12 +220,18 @@ private fun WidgetConfigContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Widget Theme · ${themeMode.displayName}", style = MaterialTheme.typography.titleMedium)
+                    val activeThemeLabel = if (themeMode == ThemeMode.SYSTEM) "Follow App Theme" else themeMode.displayName
+                    Text("Widget Theme · $activeThemeLabel", style = MaterialTheme.typography.titleMedium)
                     androidx.compose.material3.TextButton(onClick = { expandThemes = !expandThemes }) {
                         Text(if (expandThemes) "Collapse" else "All (${ThemeMode.entries.size})")
                     }
                 }
                 if (expandThemes) {
+                    FilterChip(
+                        selected = themeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
+                        label = { Text("Follow App Theme") },
+                    )
                     Text("Light", style = MaterialTheme.typography.labelSmall)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -261,10 +267,11 @@ private fun WidgetConfigContent(
                     ) {
                         items(orderedThemes.size, key = { orderedThemes[it].name }) { idx ->
                             val mode = orderedThemes[idx]
+                            val label = if (mode == ThemeMode.SYSTEM) "Follow App Theme" else mode.displayName
                             FilterChip(
                                 selected = themeMode == mode,
                                 onClick = { onThemeModeChange(mode) },
-                                label = { Text(mode.displayName) },
+                                label = { Text(label) },
                             )
                         }
                     }

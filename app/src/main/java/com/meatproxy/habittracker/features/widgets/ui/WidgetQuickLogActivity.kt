@@ -193,13 +193,15 @@ class WidgetQuickLogActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val next = ((inputText.toDoubleOrNull() ?: 0.0) - 1.0).coerceAtLeast(0.0)
-                                            inputText = if (next == 0.0) "" else formatNumber(next)
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                    ) { Text("-1") }
+                                    if (!h.requireExactInput) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val next = ((inputText.toDoubleOrNull() ?: 0.0) - 1.0).coerceAtLeast(0.0)
+                                                inputText = if (next == 0.0) "" else formatNumber(next)
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) { Text("-1") }
+                                    }
 
                                     OutlinedTextField(
                                         value = inputText,
@@ -215,13 +217,15 @@ class WidgetQuickLogActivity : ComponentActivity() {
                                         modifier = Modifier.weight(1f),
                                     )
 
-                                    OutlinedButton(
-                                        onClick = {
-                                            val next = (inputText.toDoubleOrNull() ?: 0.0) + 1.0
-                                            inputText = formatNumber(next)
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                    ) { Text("+1") }
+                                    if (!h.requireExactInput) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val next = (inputText.toDoubleOrNull() ?: 0.0) + 1.0
+                                                inputText = formatNumber(next)
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                        ) { Text("+1") }
+                                    }
                                 }
 
                                 Row(
