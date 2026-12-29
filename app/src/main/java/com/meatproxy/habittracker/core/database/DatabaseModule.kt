@@ -29,7 +29,11 @@ object DatabaseModule {
             StrideDatabase::class.java,
             StrideDatabase.DATABASE_NAME,
         )
-            .addMigrations(StrideDatabase.MIGRATION_1_2)
+            .addMigrations(
+                StrideDatabase.MIGRATION_1_2,
+                StrideDatabase.MIGRATION_2_3,
+                StrideDatabase.MIGRATION_3_4,
+            )
             .build()
 
     @Provides
@@ -51,6 +55,25 @@ object DatabaseModule {
     fun provideReminderDao(db: StrideDatabase): ReminderDao = db.reminderDao()
 
     @Provides
+    fun provideProjectDao(db: StrideDatabase): com.meatproxy.habittracker.core.database.dao.ProjectDao = db.projectDao()
+
+    @Provides
+    fun provideTaskDao(db: StrideDatabase): com.meatproxy.habittracker.core.database.dao.TaskDao = db.taskDao()
+
+    @Provides
+    fun provideEntityTagDao(db: StrideDatabase): com.meatproxy.habittracker.core.database.dao.EntityTagDao = db.entityTagDao()
+
+    @Provides
+    fun provideSubItemDao(db: StrideDatabase): com.meatproxy.habittracker.core.database.dao.SubItemDao = db.subItemDao()
+
+    @Provides
+    fun provideFocusSessionDao(db: StrideDatabase): com.meatproxy.habittracker.core.database.dao.FocusSessionDao = db.focusSessionDao()
+
+    @Provides
     @Singleton
-    fun provideDateProvider(): DateProvider = SystemDateProvider()
+    fun provideDateProvider(
+        preferencesRepository: com.meatproxy.habittracker.core.datastore.UserPreferencesRepository,
+    ): DateProvider = SystemDateProvider(
+        rolloverHourProvider = { preferencesRepository.currentDayRolloverHour() },
+    )
 }

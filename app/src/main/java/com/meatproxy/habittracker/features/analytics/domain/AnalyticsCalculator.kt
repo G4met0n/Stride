@@ -1,6 +1,5 @@
 package com.meatproxy.habittracker.features.analytics.domain
 
-import com.meatproxy.habittracker.core.domain.engine.HabitScoreEngine
 import com.meatproxy.habittracker.core.domain.engine.ScheduleEngine
 import com.meatproxy.habittracker.core.domain.engine.StreakEngine
 import com.meatproxy.habittracker.core.domain.model.CompletionStatus
@@ -27,14 +26,13 @@ data class YearWrappedSummary(
     val longestStreakHabitName: String?,
     val topHabitName: String?,
     val topHabitConsistency: Double,
-    val overallScore: Double,
-    val levelTitle: String,
+    val averageConsistencyPercent: Double,
     val activeHabitCount: Int,
 )
 
 /**
  * Pure-Kotlin analytics calculations for monthly completion charts, measurable averages,
- * and Year-in-Review ("Wrapped") summaries.
+ * and yearly habit summaries.
  */
 object AnalyticsCalculator {
 
@@ -73,7 +71,7 @@ object AnalyticsCalculator {
         habit: Habit,
         completions: List<HabitCompletion>,
     ): Double? {
-        if (habit.type != HabitType.COUNTED && habit.type != HabitType.MEASURABLE) return null
+        if (habit.type != HabitType.COUNTED && habit.type != HabitType.MEASURABLE && habit.type != HabitType.DURATION) return null
         val valid = completions.filter {
             it.status != CompletionStatus.SKIPPED_FREE_DAY &&
                 it.status != CompletionStatus.RELAPSE &&
@@ -100,6 +98,7 @@ object AnalyticsCalculator {
         var bestStreakHabitName: String? = null
         var topHabitName: String? = null
         var topConsistency = -1.0
+        var consistencySum = 0.0
 
         for (habit in activeHabits) {
             val allLogs = completionsByHabit[habit.id].orEmpty()
@@ -113,6 +112,7 @@ object AnalyticsCalculator {
             }
 
             val streak = StreakEngine.calculate(habit, allLogs, today, firstDayOfWeek)
+            consistencySum += streak.consistencyPercent
             if (streak.bestStreak > bestStreak) {
                 bestStreak = streak.bestStreak
                 bestStreakHabitName = habit.name
@@ -123,7 +123,7 @@ object AnalyticsCalculator {
             }
         }
 
-        val overall = HabitScoreEngine.calculateOverallScore(activeHabits, completionsByHabit, today, firstDayOfWeek)
+        val avgConsistency = if (activeHabits.isNotEmpty()) consistencySum / activeHabits.size else 0.0
 
         return YearWrappedSummary(
             year = year,
@@ -133,9 +133,137 @@ object AnalyticsCalculator {
             longestStreakHabitName = bestStreakHabitName,
             topHabitName = topHabitName,
             topHabitConsistency = topConsistency.coerceAtLeast(0.0),
-            overallScore = overall.score,
-            levelTitle = overall.level.title,
+            averageConsistencyPercent = avgConsistency,
             activeHabitCount = activeHabits.size,
         )
+    }
+
+    /**
+     * Builds a combined GitHub-style daily activity heatmap across all habits, completed tasks, and focus sessions.
+     */
+    fun buildCombinedActivityHeatmap(
+        habits: List<Habit>,
+        completions: List<HabitCompletion>,
+        tasks: List<com.meatproxy.habittracker.core.domain.model.TaskItem>,
+        focusSessions: List<com.meatproxy.habittracker.core.domain.model.FocusSession>,
+        today: LocalDate,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        weekCount: Int = 52,
+    ): List<List<com.meatproxy.habittracker.features.habits.domain.HeatmapCell>> {
+        val habitMap = habits.filter { !it.isArchived }.associateBy { it.id }
+        val countsByDay = mutableMapOf<Long, Int>()
+
+        for (c in completions) {
+            val h = habitMap[c.habitId] ?: continue
+            if (ScheduleEngine.isDayFulfilled(h, c.date, c)) {
+                countsByDay[c.epochDay] = (countsByDay[c.epochDay] ?: 0) + 1
+            }
+        }
+        for (t in tasks) {
+            if (t.isDone && t.completedEpochDay != null) {
+                countsByDay[t.completedEpochDay] = (countsByDay[t.completedEpochDay] ?: 0) + 1
+            }
+        }
+        for (s in focusSessions) {
+            if (s.elapsedSeconds >= 60) {
+                countsByDay[s.logicalEpochDay] = (countsByDay[s.logicalEpochDay] ?: 0) + 1
+            }
+        }
+
+        val maxCount = (countsByDay.values.maxOrNull() ?: 1).coerceAtLeast(1)
+        val currentWeekStart = ScheduleEngine.weekStartFor(today, firstDayOfWeek)
+        val firstWeekStart = currentWeekStart.minusWeeks((weekCount - 1).toLong())
+        val todayEpoch = today.toEpochDay()
+
+        return List(weekCount) { weekIndex ->
+            val weekStart = firstWeekStart.plusWeeks(weekIndex.toLong())
+            List(7) { dayOffset ->
+                val date = weekStart.plusDays(dayOffset.toLong())
+                val epochDay = date.toEpochDay()
+                val isFuture = epochDay > todayEpoch
+                val count = if (isFuture) 0 else (countsByDay[epochDay] ?: 0)
+                val ratio = if (count <= 0) 0f else (count.toFloat() / maxCount).coerceIn(0.2f, 1f)
+                com.meatproxy.habittracker.features.habits.domain.HeatmapCell(
+                    epochDay = epochDay,
+                    ratio = ratio,
+                    isFreeDay = false,
+                    isRelapse = false,
+                    isToday = epochDay == todayEpoch,
+                    isFuture = isFuture,
+                    isBeforeStart = false,
+                )
+            }
+        }
+    }
+
+    /**
+     * Computes a 24-bucket (hour 0..23) time-of-day completion distribution from habit & task completion timestamps.
+     */
+    fun timeOfDayDistribution(
+        completions: List<HabitCompletion>,
+        tasks: List<com.meatproxy.habittracker.core.domain.model.TaskItem>,
+        zoneId: java.time.ZoneId,
+    ): List<Int> {
+        val buckets = IntArray(24)
+        for (c in completions) {
+            if (c.updatedAtEpochMs > 0L && c.status == CompletionStatus.COMPLETED) {
+                val hour = java.time.Instant.ofEpochMilli(c.updatedAtEpochMs).atZone(zoneId).hour
+                buckets[hour]++
+            }
+        }
+        for (t in tasks) {
+            val doneAt = t.completedAtEpochMs
+            if (t.isDone && doneAt != null && doneAt > 0L) {
+                val hour = java.time.Instant.ofEpochMilli(doneAt).atZone(zoneId).hour
+                buckets[hour]++
+            }
+        }
+        return buckets.toList()
+    }
+
+    /**
+     * Aggregates total focus hours grouped by Project name (including "Unassigned").
+     */
+    fun focusHoursByProject(
+        sessions: List<com.meatproxy.habittracker.core.domain.model.FocusSession>,
+        projects: List<com.meatproxy.habittracker.core.domain.model.Project>,
+    ): List<Pair<String, Double>> {
+        val projMap = projects.associateBy { it.id }
+        val secondsByName = mutableMapOf<String, Long>()
+        for (s in sessions) {
+            val name = s.projectId?.let { projMap[it]?.name } ?: "Unassigned"
+            secondsByName[name] = (secondsByName[name] ?: 0L) + s.elapsedSeconds.coerceAtLeast(0)
+        }
+        return secondsByName.entries
+            .map { (name, secs) -> name to (secs / 3600.0) }
+            .sortedByDescending { it.second }
+    }
+
+    /**
+     * Aggregates total focus hours grouped by Tag name across linked habits and tasks.
+     */
+    fun focusHoursByTag(
+        sessions: List<com.meatproxy.habittracker.core.domain.model.FocusSession>,
+        tags: List<com.meatproxy.habittracker.core.domain.model.Category>,
+        habitTagMap: Map<String, Set<String>>,
+        taskTagMap: Map<String, Set<String>>,
+    ): List<Pair<String, Double>> {
+        val tagNameMap = tags.associate { it.id to it.name }
+        val secondsByTag = mutableMapOf<String, Long>()
+        for (s in sessions) {
+            val ownerId = s.ownerId ?: continue
+            val tagIds = when (s.ownerType) {
+                com.meatproxy.habittracker.core.domain.model.EntityOwnerType.HABIT -> habitTagMap[ownerId].orEmpty()
+                com.meatproxy.habittracker.core.domain.model.EntityOwnerType.TASK -> taskTagMap[ownerId].orEmpty()
+                null -> emptySet()
+            }
+            for (tid in tagIds) {
+                val name = tagNameMap[tid] ?: continue
+                secondsByTag[name] = (secondsByTag[name] ?: 0L) + s.elapsedSeconds.coerceAtLeast(0)
+            }
+        }
+        return secondsByTag.entries
+            .map { (name, secs) -> name to (secs / 3600.0) }
+            .sortedByDescending { it.second }
     }
 }

@@ -130,7 +130,7 @@ class WidgetQuickLogActivity : ComponentActivity() {
                         }
                     },
                     text = {
-                        if (h.type == HabitType.QUIT) {
+                        if (h.type == HabitType.QUIT && h.dailyCap == null) {
                             val isRelapsed = currentStatus == CompletionStatus.RELAPSE
                             Text(
                                 text = if (isRelapsed) {
@@ -141,9 +141,15 @@ class WidgetQuickLogActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         } else {
-                            val parsedPreview = inputText.toDoubleOrNull() ?: 0.0
-                            val phaseHex = if (h.targetMode == TargetMode.IDEAL_RANGE && parsedPreview > 0.0) {
+                            val parsedPreview = inputText.toDoubleOrNull()
+                            val allowZero = h.type.isNumeric && h.targetMode == TargetMode.AT_MOST
+                            val phaseHex = if (parsedPreview != null && h.type.isNumeric && (allowZero || parsedPreview > 0.0)) {
                                 ColorPhaseEngine.resolveColorHex(h, parsedPreview)
+                            } else {
+                                null
+                            }
+                            val feedback = if (parsedPreview != null && h.type.isNumeric && (allowZero || parsedPreview > 0.0)) {
+                                ColorPhaseEngine.evaluateFeedback(h, parsedPreview)
                             } else {
                                 null
                             }
@@ -153,8 +159,22 @@ class WidgetQuickLogActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    val targetLabel = when {
+                                        h.type == HabitType.QUIT && h.dailyCap != null ->
+                                            "Daily Cap: ${formatNumber(h.dailyCap)} ${h.unit}".trim()
+                                        h.targetMode == TargetMode.AT_MOST ->
+                                            "Limit: ≤ ${formatNumber(h.targetValue)} ${h.unit}".trim()
+                                        h.targetMode == TargetMode.IDEAL_RANGE ->
+                                            "Ideal: ${formatNumber(h.targetValue)} ± ${formatNumber(h.idealTolerance)} ${h.unit}".trim()
+                                        else ->
+                                            "Target: ${formatNumber(h.targetValue)} ${h.unit}".trim()
+                                    }
                                     Text(
-                                        text = "Target: ${formatNumber(h.targetValue)} ${h.unit}".trim(),
+                                        text = if (feedback != null && h.targetMode != TargetMode.AT_LEAST) {
+                                            "$targetLabel · ${feedback.label}"
+                                        } else {
+                                            targetLabel
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -208,36 +228,25 @@ class WidgetQuickLogActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    val quickValue = if (h.type == HabitType.QUIT && h.dailyCap != null) h.dailyCap else h.targetValue
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                habitRepository.toggleFreeDay(h, todayEpoch)
+                                                habitRepository.setNumericValue(h, todayEpoch, quickValue)
                                                 finish()
                                             }
                                         },
                                         modifier = Modifier.weight(1f),
                                         shape = RoundedCornerShape(10.dp),
                                     ) {
-                                        Text(if (currentStatus == CompletionStatus.SKIPPED_FREE_DAY) "Clear Rest" else "Rest Day")
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                habitRepository.setNumericValue(h, todayEpoch, h.targetValue)
-                                                finish()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                    ) {
-                                        Text("Set ${formatNumber(h.targetValue)}")
+                                        Text("Set ${formatNumber(quickValue)}")
                                     }
                                 }
                             }
                         }
                     },
                     confirmButton = {
-                        if (h.type == HabitType.QUIT) {
+                        if (h.type == HabitType.QUIT && h.dailyCap == null) {
                             val isRelapsed = currentStatus == CompletionStatus.RELAPSE
                             Button(
                                 onClick = {

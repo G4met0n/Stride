@@ -32,14 +32,20 @@ import javax.inject.Inject
 data class HabitCardUiModel(
     val habit: Habit,
     val categoryIds: Set<String>,
+    val tags: List<Category> = emptyList(),
     val streak: StreakSummary,
     val todayValue: Double,
+    val isTodayLogged: Boolean = false,
     val todayRatio: Float,
     val isTodayFreeDay: Boolean,
     val isTodayRelapse: Boolean,
     val isYesterdayCompleted: Boolean,
     val heatmapWeeks: List<List<HeatmapCell>>,
     val monthCells: List<MonthCalendarCell>,
+    val last7Days: List<HeatmapCell> = emptyList(),
+    val valuesByEpochDay: Map<Long, Double> = emptyMap(),
+    val colorPhaseContext: com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext =
+        com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(),
 )
 
 data class HabitsUiState(
@@ -48,8 +54,8 @@ data class HabitsUiState(
     val categories: List<Category> = emptyList(),
     val checklistByHabit: Map<String, List<com.meatproxy.habittracker.core.domain.model.ChecklistItem>> = emptyMap(),
     val selectedCategoryId: String? = null,
-    val selectedMonth: YearMonth = YearMonth.now(),
-    val today: LocalDate = LocalDate.now(),
+    val selectedMonth: YearMonth = YearMonth.of(1970, 1),
+    val today: LocalDate = LocalDate.ofEpochDay(0),
     val preferences: UserPreferences = UserPreferences(),
     val isLoading: Boolean = true,
 )
@@ -91,6 +97,7 @@ class HabitsViewModel @Inject constructor(
         val todayEpoch = currentToday.toEpochDay()
         val yesterday = currentToday.minusDays(1)
         val yesterdayEpoch = yesterday.toEpochDay()
+        val categoryById = bundle.categories.associateBy { it.id }
 
         val completionsByHabit = bundle.completions.groupBy { it.habitId }
         val filteredHabits = if (filterCatId == null) {
@@ -99,17 +106,29 @@ class HabitsViewModel @Inject constructor(
             bundle.active.filter { bundle.categoryMap[it.id]?.contains(filterCatId) == true }
         }
 
+        val colorPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
+            defaultPreset = prefs.colorPhasePreset,
+            themeAccentHex = prefs.themeMode.resolvedThemeAccentHex(systemDark = true),
+            applyToAtLeast = prefs.applyColorPhaseToAtLeast,
+            isDark = prefs.themeMode.resolvedIsDark(systemDark = true),
+        )
+
         val cards = filteredHabits.map { habit ->
             val habitCompletions = completionsByHabit[habit.id].orEmpty()
             val byDay = habitCompletions.associateBy { it.epochDay }
             val todayCompletion = byDay[todayEpoch]
             val yesterdayCompletion = byDay[yesterdayEpoch]
+            val catIds = bundle.categoryMap[habit.id].orEmpty()
+            val resolvedTags = catIds.mapNotNull { categoryById[it] }.sortedBy { it.sortOrder }
 
             HabitCardUiModel(
                 habit = habit,
-                categoryIds = bundle.categoryMap[habit.id].orEmpty(),
+                categoryIds = catIds,
+                tags = resolvedTags,
                 streak = StreakEngine.calculate(habit, habitCompletions, currentToday, prefs.firstDayOfWeek),
                 todayValue = todayCompletion?.value ?: 0.0,
+                isTodayLogged = todayCompletion != null &&
+                    todayCompletion.status != CompletionStatus.SKIPPED_FREE_DAY,
                 todayRatio = ScheduleEngine.completionRatio(habit, currentToday, todayCompletion),
                 isTodayFreeDay = ScheduleEngine.dayState(habit, currentToday, byDay, prefs.firstDayOfWeek) == DayScheduleState.FREE_REST_DAY,
                 isTodayRelapse = todayCompletion?.status == CompletionStatus.RELAPSE,
@@ -120,6 +139,7 @@ class HabitsViewModel @Inject constructor(
                     today = currentToday,
                     firstDayOfWeek = prefs.firstDayOfWeek,
                     weekCount = 52, // Full year-long GitHub-style tile grid (today at right edge)
+                    colorPhaseContext = colorPhaseContext,
                 ),
                 monthCells = HabitGridLayout.buildMonthCalendar(
                     habit = habit,
@@ -127,7 +147,17 @@ class HabitsViewModel @Inject constructor(
                     yearMonth = month,
                     today = currentToday,
                     firstDayOfWeek = prefs.firstDayOfWeek,
+                    colorPhaseContext = colorPhaseContext,
                 ),
+                last7Days = HabitGridLayout.buildLast7Days(
+                    habit = habit,
+                    completionsByDay = byDay,
+                    today = currentToday,
+                    firstDayOfWeek = prefs.firstDayOfWeek,
+                    colorPhaseContext = colorPhaseContext,
+                ),
+                valuesByEpochDay = byDay.mapValues { it.value.value },
+                colorPhaseContext = colorPhaseContext,
             )
         }
 
@@ -172,6 +202,19 @@ class HabitsViewModel @Inject constructor(
         }
     }
 
+    fun onToggleDay(habit: Habit, epochDay: Long) {
+        viewModelScope.launch {
+            repository.toggleOrIncrement(habit, epochDay)
+        }
+    }
+
+    fun onStepNumericToday(habit: Habit, currentValue: Double, delta: Double) {
+        val next = (currentValue + delta).coerceAtLeast(0.0)
+        viewModelScope.launch {
+            repository.setNumericValue(habit, dateProvider.today().toEpochDay(), next)
+        }
+    }
+
     fun onToggleYesterday(habit: Habit) {
         viewModelScope.launch {
             repository.toggleOrIncrement(habit, dateProvider.today().minusDays(1).toEpochDay())
@@ -184,9 +227,9 @@ class HabitsViewModel @Inject constructor(
         }
     }
 
-    fun onToggleFreeDay(habit: Habit, epochDay: Long = dateProvider.today().toEpochDay()) {
+    fun onClearNumericValue(habit: Habit, epochDay: Long = dateProvider.today().toEpochDay()) {
         viewModelScope.launch {
-            repository.toggleFreeDay(habit, epochDay)
+            repository.clearNumericCompletion(habit, epochDay)
         }
     }
 
@@ -194,12 +237,19 @@ class HabitsViewModel @Inject constructor(
         habit: Habit,
         categoryIds: List<String>,
         checklistItems: List<com.meatproxy.habittracker.core.domain.model.ChecklistItem> = emptyList(),
-        reminders: List<com.meatproxy.habittracker.core.domain.model.HabitReminder> = emptyList(),
+        conversionMode: com.meatproxy.habittracker.core.domain.engine.TypeConversionMode =
+            com.meatproxy.habittracker.core.domain.engine.TypeConversionMode.CONVERT_IN_PLACE,
+        reminders: List<com.meatproxy.habittracker.core.domain.model.HabitReminder>? = null,
     ) {
         viewModelScope.launch {
-            repository.saveHabit(habit, categoryIds)
-            checklistRepository.replaceItemsForHabit(habit.id, checklistItems)
-            reminderScheduler.replaceRemindersForHabit(habit.id, reminders)
+            val savedId = repository.saveHabitWithConversion(habit, categoryIds, conversionMode)
+            val boundChecklist = checklistItems.mapIndexed { idx, item ->
+                item.copy(habitId = savedId, sortOrder = idx)
+            }
+            checklistRepository.replaceItemsForHabit(savedId, boundChecklist)
+            if (reminders != null) {
+                reminderScheduler.replaceRemindersForHabit(savedId, reminders)
+            }
         }
     }
 
@@ -241,8 +291,20 @@ class HabitsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
     }
 
+    fun onUpdateDisplayDensity(density: com.meatproxy.habittracker.core.designsystem.theme.DisplayDensity) {
+        viewModelScope.launch { preferencesRepository.setDisplayDensity(density) }
+    }
+
+    fun onUpdateAutoCollapseCompleted(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoCollapseCompleted(enabled) }
+    }
+
     fun onUpdateFirstDayOfWeek(day: DayOfWeek) {
         viewModelScope.launch { preferencesRepository.setFirstDayOfWeek(day) }
+    }
+
+    fun onUpdateDayRolloverHour(hour: Int) {
+        viewModelScope.launch { preferencesRepository.setDayRolloverHour(hour) }
     }
 
     fun onUpdateYesterdayToggle(enabled: Boolean) {
@@ -251,6 +313,18 @@ class HabitsViewModel @Inject constructor(
 
     fun onUpdateHaptics(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setHapticsEnabled(enabled) }
+    }
+
+    fun onUpdateAgendaTimePresets(presets: com.meatproxy.habittracker.core.domain.model.AgendaTimePresets) {
+        viewModelScope.launch { preferencesRepository.setAgendaTimePresets(presets) }
+    }
+
+    fun onUpdateColorPhasePreset(preset: com.meatproxy.habittracker.core.domain.model.ColorPhasePreset) {
+        viewModelScope.launch { preferencesRepository.setColorPhasePreset(preset) }
+    }
+
+    fun onUpdateApplyColorPhaseToAtLeast(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setApplyColorPhaseToAtLeast(enabled) }
     }
 }
 

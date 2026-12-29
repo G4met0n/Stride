@@ -35,9 +35,13 @@ class WidgetMidnightRefreshReceiver : BroadcastReceiver() {
         private const val ACTION_MIDNIGHT_REFRESH = "com.meatproxy.habittracker.ACTION_WIDGET_MIDNIGHT_REFRESH"
         private const val REQUEST_CODE = 900_777
 
-        fun scheduleNextMidnight(context: Context, now: ZonedDateTime = ZonedDateTime.now()) {
+        fun scheduleNextMidnight(
+            context: Context,
+            now: ZonedDateTime = ZonedDateTime.now(),
+            rolloverHour: Int = com.meatproxy.habittracker.core.datastore.UserPreferencesRepository.readRolloverHourSync(context),
+        ) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val triggerMs = WidgetMidnightCalculator.nextMidnightEpochMs(now)
+            val triggerMs = WidgetMidnightCalculator.nextMidnightEpochMs(now, rolloverHour)
             val intent = Intent(context, WidgetMidnightRefreshReceiver::class.java).apply {
                 action = ACTION_MIDNIGHT_REFRESH
             }

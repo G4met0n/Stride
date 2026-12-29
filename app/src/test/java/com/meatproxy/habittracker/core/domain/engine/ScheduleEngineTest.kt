@@ -102,15 +102,15 @@ class ScheduleEngineTest {
     }
 
     @Test
-    fun `manual skipped free day suppresses reminders`() {
+    fun `legacy skipped free day is treated as scheduled and uncompleted under strict streaks`() {
         val today = LocalDate.of(2026, 3, 10)
         val habit = Habit(id = "h4", name = "Read", startEpochDay = today.minusDays(5).toEpochDay())
         val logs = mapOf(
             today.toEpochDay() to completion("h4", today, value = 0.0, status = CompletionStatus.SKIPPED_FREE_DAY),
         )
 
-        assertThat(ScheduleEngine.dayState(habit, today, logs)).isEqualTo(DayScheduleState.FREE_REST_DAY)
-        assertThat(ScheduleEngine.shouldSuppressReminder(habit, today, logs)).isTrue()
+        assertThat(ScheduleEngine.dayState(habit, today, logs)).isEqualTo(DayScheduleState.SCHEDULED)
+        assertThat(ScheduleEngine.shouldSuppressReminder(habit, today, logs)).isFalse()
     }
 
     @Test

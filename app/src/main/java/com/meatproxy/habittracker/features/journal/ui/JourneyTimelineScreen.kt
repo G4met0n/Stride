@@ -136,7 +136,7 @@ fun JourneyTimelineScreen(
                     Text("Your Journey Starts Here", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Journal notes, progress photos, and streak milestones (7d, 14d, 30d+) will appear here.",
+                        text = "Journal notes and progress photos will appear here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = strideColors.mutedText,
                     )
@@ -150,45 +150,6 @@ fun JourneyTimelineScreen(
             ) {
                 items(state.feedItems, key = { it.key }) { item ->
                     when (item) {
-                        is TimelineFeedItem.MilestoneCard -> {
-                            val accent = HabitColorPalette.fromKey(item.event.habit.colorKey)
-                            val dateStr = LocalDate.ofEpochDay(item.event.epochDay).format(dateFormatter)
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                color = accent.primary.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, accent.primary.copy(alpha = 0.35f)),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(accent.primary),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${item.event.milestoneDays}-Day Streak Milestone!",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = accent.primary,
-                                        )
-                                        Text(
-                                            text = "${item.event.habit.name} · $dateStr",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = strideColors.mutedText,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         is TimelineFeedItem.EntryCard -> {
                             val accent = HabitColorPalette.fromKey(item.habit?.colorKey ?: "emerald")
                             val dateStr = item.entry.date.format(dateFormatter)
@@ -303,11 +264,40 @@ fun JournalEntrySheet(
     onSave: (habitId: String, epochDay: Long, note: String, moodTag: String?, photoUris: List<Uri>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedHabitId by remember { mutableStateOf(preselectedHabitId ?: habits.firstOrNull()?.id.orEmpty()) }
     var note by remember { mutableStateOf("") }
     var selectedMood by remember { mutableStateOf<String?>(null) }
     var photoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var showUnsavedDialog by remember { mutableStateOf(false) }
+
+    val hasUnsavedChanges = note.isNotBlank() || selectedMood != null || photoUris.isNotEmpty()
+    val canSave = selectedHabitId.isNotBlank() && (note.isNotBlank() || photoUris.isNotEmpty())
+    val latestDirty by androidx.compose.runtime.rememberUpdatedState(hasUnsavedChanges)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { targetValue ->
+            if (targetValue == androidx.compose.material3.SheetValue.Hidden && latestDirty) {
+                showUnsavedDialog = true
+                false
+            } else {
+                true
+            }
+        },
+    )
+
+    fun performSave() {
+        if (!canSave) return
+        onSave(selectedHabitId, epochDay, note, selectedMood, photoUris)
+        onDismiss()
+    }
+
+    fun requestClose() {
+        if (hasUnsavedChanges) showUnsavedDialog = true else onDismiss()
+    }
+
+    androidx.activity.compose.BackHandler(enabled = hasUnsavedChanges) {
+        showUnsavedDialog = true
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
@@ -318,7 +308,7 @@ fun JournalEntrySheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestClose() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
@@ -329,23 +319,13 @@ fun JournalEntrySheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Journey Journal Entry", style = MaterialTheme.typography.titleLarge)
-                Button(
-                    enabled = selectedHabitId.isNotBlank() && (note.isNotBlank() || photoUris.isNotEmpty()),
-                    onClick = {
-                        onSave(selectedHabitId, epochDay, note, selectedMood, photoUris)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text("Save")
-                }
-            }
+            com.meatproxy.habittracker.features.common.ui.EditorSheetHeader(
+                title = "Journal Entry",
+                hasUnsavedChanges = hasUnsavedChanges,
+                canSave = canSave,
+                onClose = { requestClose() },
+                onSave = { performSave() },
+            )
 
             if (habits.size > 1 && preselectedHabitId == null) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,5 +402,20 @@ fun JournalEntrySheet(
                 }
             }
         }
+    }
+
+    if (showUnsavedDialog) {
+        com.meatproxy.habittracker.features.common.ui.UnsavedChangesDialog(
+            canSave = canSave,
+            onSave = {
+                showUnsavedDialog = false
+                performSave()
+            },
+            onDiscard = {
+                showUnsavedDialog = false
+                onDismiss()
+            },
+            onKeepEditing = { showUnsavedDialog = false },
+        )
     }
 }

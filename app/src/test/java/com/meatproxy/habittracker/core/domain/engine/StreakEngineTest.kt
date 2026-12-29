@@ -56,7 +56,7 @@ class StreakEngineTest {
     }
 
     @Test
-    fun `free rest days never break streaks for specific weekdays or manual skips`() {
+    fun `unscheduled weekdays stay neutral while legacy manual skips break streaks strictly`() {
         val mon = LocalDate.of(2026, 3, 2) // Mon
         val habit = Habit(
             id = "h2",
@@ -66,18 +66,27 @@ class StreakEngineTest {
             startEpochDay = mon.toEpochDay(),
         )
 
-        val logs = listOf(
-            done("h2", mon),                   // Mon (scheduled) -> streak 1
-            // Tue (auto rest day) -> transparent
-            skip("h2", mon.plusDays(2)),       // Wed (manual free day) -> transparent!
-            // Thu (auto rest day) -> transparent
-            done("h2", mon.plusDays(4)),       // Fri (scheduled) -> streak 2
+        // Mon done, Tue off-weekday (neutral), Wed done, Thu off-weekday (neutral), Fri done -> streak 3
+        val cleanLogs = listOf(
+            done("h2", mon),
+            done("h2", mon.plusDays(2)),
+            done("h2", mon.plusDays(4)),
         )
+        val cleanSummary = StreakEngine.calculate(habit, cleanLogs, mon.plusDays(4))
+        assertThat(cleanSummary.currentStreak).isEqualTo(3)
+        assertThat(cleanSummary.bestStreak).isEqualTo(3)
+        assertThat(cleanSummary.totalCompletions).isEqualTo(3)
 
-        val summary = StreakEngine.calculate(habit, logs, mon.plusDays(4))
-        assertThat(summary.currentStreak).isEqualTo(2)
-        assertThat(summary.bestStreak).isEqualTo(2)
-        assertThat(summary.totalCompletions).isEqualTo(2)
+        // Legacy SKIPPED_FREE_DAY on scheduled Wednesday is treated as uncompleted -> resets streak to 0, then Fri = 1
+        val legacySkipLogs = listOf(
+            done("h2", mon),
+            skip("h2", mon.plusDays(2)),
+            done("h2", mon.plusDays(4)),
+        )
+        val strictSummary = StreakEngine.calculate(habit, legacySkipLogs, mon.plusDays(4))
+        assertThat(strictSummary.currentStreak).isEqualTo(1)
+        assertThat(strictSummary.bestStreak).isEqualTo(1)
+        assertThat(strictSummary.totalCompletions).isEqualTo(2)
     }
 
     @Test

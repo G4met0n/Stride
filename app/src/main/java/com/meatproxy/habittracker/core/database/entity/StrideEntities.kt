@@ -51,6 +51,18 @@ data class HabitEntity(
     val dueMinutesOfDay: Int? = null,
     @ColumnInfo(name = "streak_goal")
     val streakGoal: Int? = null,
+    @ColumnInfo(name = "project_id")
+    val projectId: String? = null,
+    @ColumnInfo(name = "stretch_value")
+    val stretchValue: Double? = null,
+    @ColumnInfo(name = "daily_cap")
+    val dailyCap: Double? = null,
+    @ColumnInfo(name = "reminder_urgency", defaultValue = "1")
+    val reminderUrgency: Int = 1,
+    @ColumnInfo(name = "timer_enabled", defaultValue = "0")
+    val timerEnabled: Boolean = false,
+    @ColumnInfo(name = "timer_auto_log", defaultValue = "0")
+    val timerAutoLog: Boolean = false,
     @ColumnInfo(name = "sort_order")
     val sortOrder: Int = 0,
     @ColumnInfo(name = "is_archived")

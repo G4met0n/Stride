@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import com.meatproxy.habittracker.core.database.entity.CategoryEntity
 import com.meatproxy.habittracker.core.database.entity.ChecklistCompletionEntity
 import com.meatproxy.habittracker.core.database.entity.ChecklistItemEntity
@@ -35,10 +36,10 @@ interface HabitDao {
     @Query("SELECT * FROM habits WHERE id = :habitId")
     suspend fun getHabitById(habitId: String): HabitEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertHabit(habit: HabitEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertHabits(habits: List<HabitEntity>)
 
     @Update
@@ -68,6 +69,9 @@ interface HabitCompletionDao {
     @Query("SELECT * FROM habit_completions WHERE habit_id = :habitId AND epoch_day = :epochDay LIMIT 1")
     suspend fun getCompletion(habitId: String, epochDay: Long): HabitCompletionEntity?
 
+    @Query("SELECT * FROM habit_completions WHERE habit_id = :habitId ORDER BY epoch_day ASC")
+    suspend fun getCompletionsForHabit(habitId: String): List<HabitCompletionEntity>
+
     @Query("SELECT * FROM habit_completions ORDER BY epoch_day ASC")
     suspend fun getAllCompletions(): List<HabitCompletionEntity>
 
@@ -79,6 +83,9 @@ interface HabitCompletionDao {
 
     @Query("DELETE FROM habit_completions WHERE habit_id = :habitId AND epoch_day = :epochDay")
     suspend fun deleteCompletion(habitId: String, epochDay: Long)
+
+    @Query("DELETE FROM habit_completions WHERE habit_id = :habitId")
+    suspend fun deleteCompletionsForHabit(habitId: String)
 
     @Query("DELETE FROM habit_completions")
     suspend fun deleteAllCompletions()
@@ -95,10 +102,10 @@ interface ChecklistDao {
     @Query("SELECT * FROM habit_checklist_items ORDER BY sort_order ASC")
     suspend fun getAllItems(): List<ChecklistItemEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertItem(item: ChecklistItemEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertItems(items: List<ChecklistItemEntity>)
 
     @Query("DELETE FROM habit_checklist_items WHERE id = :itemId")
@@ -128,10 +135,10 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries ORDER BY epoch_day DESC")
     suspend fun getAllEntries(): List<JournalEntryEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertEntry(entry: JournalEntryEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertEntries(entries: List<JournalEntryEntity>)
 
     @Query("DELETE FROM journal_entries WHERE id = :entryId")
@@ -146,7 +153,7 @@ interface JournalDao {
     @Query("SELECT * FROM journal_photos ORDER BY sort_order ASC")
     suspend fun getAllPhotos(): List<JournalPhotoEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertPhotos(photos: List<JournalPhotoEntity>)
 
     @Query("DELETE FROM journal_photos WHERE id = :photoId")
@@ -161,10 +168,10 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY sort_order ASC")
     suspend fun getAllCategories(): List<CategoryEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCategory(category: CategoryEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCategories(categories: List<CategoryEntity>)
 
     @Query("DELETE FROM categories WHERE id = :categoryId")
@@ -202,10 +209,10 @@ interface ReminderDao {
     @Query("SELECT * FROM habit_reminders")
     suspend fun getAllReminders(): List<HabitReminderEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertReminder(reminder: HabitReminderEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertReminders(reminders: List<HabitReminderEntity>)
 
     @Query("DELETE FROM habit_reminders WHERE id = :reminderId")

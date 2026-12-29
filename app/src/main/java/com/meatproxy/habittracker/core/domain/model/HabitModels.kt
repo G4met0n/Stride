@@ -8,7 +8,11 @@ enum class HabitType {
     BOOLEAN,
     COUNTED,
     MEASURABLE,
-    QUIT,
+    DURATION,
+    QUIT;
+
+    val isNumeric: Boolean
+        get() = this == COUNTED || this == MEASURABLE || this == DURATION
 }
 
 enum class IconType {
@@ -38,24 +42,98 @@ enum class DayScheduleState {
 }
 
 /**
- * Determines how numeric values (COUNTED / MEASURABLE) are evaluated against [Habit.targetValue].
- * - [AT_LEAST]: `value >= targetValue` is optimal (default).
- * - [IDEAL_RANGE]: Values closer to `targetValue` (within `idealTolerance`) are optimal;
- *   both `value < targetValue` AND `value > targetValue` are worse (e.g., Sleep hours).
+ * Determines how numeric values (COUNTED / MEASURABLE / DURATION) are evaluated against [Habit.targetValue].
+ * - [AT_LEAST]: `value >= targetValue` is optimal (default). More is better.
+ * - [AT_MOST]: `value <= targetValue` is optimal (used for negative/limiting numeric habits). Less is better.
+ * - [IDEAL_RANGE]: Values within `idealTolerance` of `targetValue` are optimal;
+ *   both `value < targetValue` AND `value > targetValue` are flagged as worse/bad (e.g. 8h Sleep: 5h bad, 11h bad).
  */
 enum class TargetMode {
     AT_LEAST,
+    AT_MOST,
     IDEAL_RANGE,
 }
 
 /**
- * Determines how heatmap tile colors are assigned when [TargetMode.IDEAL_RANGE] is active.
- * - [AUTOMATIC]: Automatically computes multi-phase colors (red -> muted -> green -> bright ideal -> amber/red).
+ * Global/reusable color-phase evaluation presets for numeric habit heatmaps and indicators.
+ */
+enum class ColorPhasePreset(
+    val displayName: String,
+    val previewColors: List<Long>,
+) {
+    CLASSIC_RED_GREEN(
+        displayName = "Classic Red → Green",
+        previewColors = listOf(0xFFDC2626, 0xFFF59E0B, 0xFF84CC16, 0xFF10B981),
+    ),
+    HABIT_ACCENT(
+        displayName = "Habit Accent",
+        previewColors = listOf(0xFF94A3B8, 0xFF60A5FA, 0xFF3B82F6, 0xFF2563EB),
+    ),
+    THEME_COLOR(
+        displayName = "Main Theme Color",
+        previewColors = listOf(0xFF64748B, 0xFF38BDF8, 0xFF10B981, 0xFF059669),
+    ),
+    SLEEP_SPECTRUM(
+        displayName = "Under / Over Spectrum",
+        previewColors = listOf(0xFFDC2626, 0xFF264D3E, 0xFF10B981, 0xFFD97706, 0xFFDC2626),
+    ),
+    OCEAN_DEPTH(
+        displayName = "Ocean Depth",
+        previewColors = listOf(0xFF475569, 0xFF0284C7, 0xFF06B6D4, 0xFF14B8A6),
+    ),
+    SUNSET_WARM(
+        displayName = "Sunset Warm",
+        previewColors = listOf(0xFFBE123C, 0xFFEA580C, 0xFFF59E0B, 0xFFFACC15),
+    ),
+}
+
+/**
+ * Per-habit color-phase mode stored in Room (backward-compatible TEXT enum).
+ * - [AUTOMATIC]: Inherits the global [ColorPhasePreset] selected in Settings.
+ * - Preset modes: Explicit per-habit override of the color-phase palette.
  * - [CUSTOM_STOPS]: Uses exact user-defined [ColorPhaseStop] thresholds and colors.
  */
 enum class ColorPhaseMode {
     AUTOMATIC,
-    CUSTOM_STOPS,
+    CLASSIC_RED_GREEN,
+    HABIT_ACCENT,
+    THEME_COLOR,
+    SLEEP_SPECTRUM,
+    OCEAN_DEPTH,
+    SUNSET_WARM,
+    CUSTOM_STOPS;
+
+    fun toPresetOrNull(): ColorPhasePreset? = when (this) {
+        CLASSIC_RED_GREEN -> ColorPhasePreset.CLASSIC_RED_GREEN
+        HABIT_ACCENT -> ColorPhasePreset.HABIT_ACCENT
+        THEME_COLOR -> ColorPhasePreset.THEME_COLOR
+        SLEEP_SPECTRUM -> ColorPhasePreset.SLEEP_SPECTRUM
+        OCEAN_DEPTH -> ColorPhasePreset.OCEAN_DEPTH
+        SUNSET_WARM -> ColorPhasePreset.SUNSET_WARM
+        AUTOMATIC, CUSTOM_STOPS -> null
+    }
+}
+
+/**
+ * User-customizable default Agenda / Time-of-Day preset times (minutes since midnight).
+ */
+data class AgendaTimePresets(
+    val morningMinutes: Int = DEFAULT_MORNING_MINUTES,
+    val afternoonMinutes: Int = DEFAULT_AFTERNOON_MINUTES,
+    val eveningMinutes: Int = DEFAULT_EVENING_MINUTES,
+    val nightMinutes: Int = DEFAULT_NIGHT_MINUTES,
+) {
+    fun formatMinutes(minutes: Int): String {
+        val clamped = minutes.coerceIn(0, 23 * 60 + 59)
+        return "%02d:%02d".format(clamped / 60, clamped % 60)
+    }
+
+    companion object {
+        const val DEFAULT_MORNING_MINUTES: Int = 8 * 60
+        const val DEFAULT_AFTERNOON_MINUTES: Int = 13 * 60
+        const val DEFAULT_EVENING_MINUTES: Int = 19 * 60
+        const val DEFAULT_NIGHT_MINUTES: Int = 21 * 60
+    }
 }
 
 /**
@@ -86,9 +164,15 @@ data class Habit(
     val scheduleType: ScheduleType = ScheduleType.DAILY,
     val scheduleDaysMask: Int = ALL_DAYS_MASK,
     val scheduleTargetCount: Int = 1,
-    val startEpochDay: Long = LocalDate.now().toEpochDay(),
+    val startEpochDay: Long = 0L,
     val dueMinutesOfDay: Int? = null,
     val streakGoal: Int? = null,
+    val projectId: String? = null,
+    val stretchValue: Double? = null,
+    val dailyCap: Double? = null,
+    val reminderUrgency: ReminderUrgency = ReminderUrgency.STANDARD,
+    val timerEnabled: Boolean = false,
+    val timerAutoLog: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long = 0L,
@@ -114,6 +198,43 @@ data class Habit(
 
         fun daysFromMask(mask: Int): Set<DayOfWeek> =
             DayOfWeek.entries.filter { (mask and (1 shl (it.value - 1))) != 0 }.toSet()
+    }
+}
+
+/**
+ * Pure-Kotlin helper validating and converting time units for Focus Timer auto-logging.
+ */
+object HabitTimerUnits {
+    private val SECOND_UNITS = setOf("s", "sec", "secs", "second", "seconds")
+    private val MINUTE_UNITS = setOf("m", "min", "mins", "minute", "minutes")
+    private val HOUR_UNITS = setOf("h", "hr", "hrs", "hour", "hours")
+
+    fun isTimeUnit(unit: String): Boolean {
+        val norm = unit.trim().lowercase()
+        return norm in SECOND_UNITS || norm in MINUTE_UNITS || norm in HOUR_UNITS
+    }
+
+    fun convertSecondsToUnit(elapsedSeconds: Int, unit: String): Double? {
+        if (elapsedSeconds <= 0) return null
+        val norm = unit.trim().lowercase()
+        return when {
+            norm in SECOND_UNITS -> elapsedSeconds.toDouble()
+            norm in MINUTE_UNITS -> (kotlin.math.round((elapsedSeconds / 60.0) * 10.0) / 10.0).coerceAtLeast(0.1)
+            norm in HOUR_UNITS -> (kotlin.math.round((elapsedSeconds / 3600.0) * 100.0) / 100.0).coerceAtLeast(0.01)
+            else -> null
+        }
+    }
+
+    fun defaultTimerMinutesFor(habit: Habit): Int {
+        if (!habit.type.isNumeric) return 25
+        val norm = habit.unit.trim().lowercase()
+        val mins = when {
+            norm in HOUR_UNITS -> (habit.targetValue * 60.0).toInt()
+            norm in MINUTE_UNITS -> habit.targetValue.toInt()
+            norm in SECOND_UNITS -> ((habit.targetValue + 59.0) / 60.0).toInt()
+            else -> 25
+        }
+        return mins.coerceIn(5, 180)
     }
 }
 
@@ -187,29 +308,4 @@ data class StreakSummary(
     val totalCompletions: Int,
     val isCompletedToday: Boolean,
     val consistencyPercent: Double,
-)
-
-data class HabitScoreLevel(
-    val level: Int,
-    val title: String,
-    val minScore: Int,
-    val maxScore: Int,
-)
-
-data class HabitScoreSummary(
-    val habitId: String,
-    val score: Double,
-    val maturityWeight: Double,
-    val scheduledDaysEvaluated: Int,
-)
-
-data class OverallHabitScore(
-    val score: Double,
-    val level: HabitScoreLevel,
-    val perHabitScores: List<HabitScoreSummary>,
-)
-
-data class DailyScorePoint(
-    val epochDay: Long,
-    val score: Double,
 )

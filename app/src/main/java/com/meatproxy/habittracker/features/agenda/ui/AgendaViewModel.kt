@@ -27,8 +27,8 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 data class AgendaUiState(
-    val selectedDate: LocalDate = LocalDate.now(),
-    val today: LocalDate = LocalDate.now(),
+    val selectedDate: LocalDate = LocalDate.ofEpochDay(0),
+    val today: LocalDate = LocalDate.ofEpochDay(0),
     val sections: List<AgendaSection> = emptyList(),
     val completedCount: Int = 0,
     val totalScheduledCount: Int = 0,
@@ -55,16 +55,19 @@ class AgendaViewModel @Inject constructor(
             checklistRepository.observeCompletionsForDay(epochDay),
             preferencesRepository.preferences,
         ) { habits, completions, allChecklistItems, checklistDoneMap, prefs ->
+            val currentToday = dateProvider.today()
+            val effectiveDate = if (date.isAfter(currentToday)) currentToday else date
+            val effectiveEpochDay = effectiveDate.toEpochDay()
             val completionsByHabit = completions.groupBy { it.habitId }
             val checklistByHabit = allChecklistItems.groupBy { it.habitId }
 
             val items = habits.mapNotNull { habit ->
                 val byDay = completionsByHabit[habit.id].orEmpty().associateBy { it.epochDay }
-                val state = ScheduleEngine.dayState(habit, date, byDay, prefs.firstDayOfWeek)
+                val state = ScheduleEngine.dayState(habit, effectiveDate, byDay, prefs.firstDayOfWeek)
                 if (state == DayScheduleState.BEFORE_START) return@mapNotNull null
 
-                val completion = byDay[epochDay]
-                val isCompleted = ScheduleEngine.isDayFulfilled(habit, date, completion)
+                val completion = byDay[effectiveEpochDay]
+                val isCompleted = ScheduleEngine.isDayFulfilled(habit, effectiveDate, completion)
                 val rows = checklistByHabit[habit.id].orEmpty().map { item ->
                     AgendaChecklistRow(
                         item = item,
@@ -89,9 +92,9 @@ class AgendaViewModel @Inject constructor(
             val completedCount = scheduledItems.count { it.isCompleted && !it.isRelapse }
 
             AgendaUiState(
-                selectedDate = date,
-                today = dateProvider.today(),
-                sections = AgendaGrouper.groupByPeriod(items),
+                selectedDate = effectiveDate,
+                today = currentToday,
+                sections = AgendaGrouper.groupByPeriod(items, prefs.agendaTimePresets),
                 completedCount = completedCount,
                 totalScheduledCount = scheduledItems.size,
                 hapticsEnabled = prefs.hapticsEnabled,
@@ -132,12 +135,6 @@ class AgendaViewModel @Inject constructor(
     fun setNumericValue(habit: Habit, value: Double) {
         viewModelScope.launch {
             habitRepository.setNumericValue(habit, selectedDate.value.toEpochDay(), value)
-        }
-    }
-
-    fun toggleFreeDay(habit: Habit) {
-        viewModelScope.launch {
-            habitRepository.toggleFreeDay(habit, selectedDate.value.toEpochDay())
         }
     }
 

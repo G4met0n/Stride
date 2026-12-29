@@ -26,10 +26,12 @@ class SettingsViewModel @Inject constructor(
     private val backupManager: BackupManager,
     private val reminderScheduler: ReminderScheduler,
     private val preferencesRepository: UserPreferencesRepository,
+    private val appLockManager: com.meatproxy.habittracker.features.security.AppLockManager,
 ) : ViewModel() {
 
     private val _backupState = MutableStateFlow(BackupSettingsUiState())
     val backupState: StateFlow<BackupSettingsUiState> = _backupState.asStateFlow()
+    val lockConfig = appLockManager.config
 
     init {
         refreshBackups()
@@ -68,7 +70,7 @@ class SettingsViewModel @Inject constructor(
                     _backupState.update {
                         it.copy(
                             isBusy = false,
-                            statusMessage = "Restored ${stats.habitsRestored} habits & ${stats.completionsRestored} logs.",
+                            statusMessage = "Restored ${stats.habitsRestored} habits, ${stats.tasksRestored} tasks & ${stats.completionsRestored} logs.",
                         )
                     }
                 }
@@ -89,13 +91,31 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun exportCsv(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.update { it.copy(isBusy = true, statusMessage = null) }
+            backupManager.exportCsvToUri(uri)
+                .onSuccess { _backupState.update { it.copy(isBusy = false, statusMessage = "Exported CSV spreadsheet.") } }
+                .onFailure { err -> _backupState.update { it.copy(isBusy = false, statusMessage = "CSV export failed: ${err.message}") } }
+        }
+    }
+
+    fun exportMarkdown(uri: Uri) {
+        viewModelScope.launch {
+            _backupState.update { it.copy(isBusy = true, statusMessage = null) }
+            backupManager.exportMarkdownToUri(uri)
+                .onSuccess { _backupState.update { it.copy(isBusy = false, statusMessage = "Exported Markdown report.") } }
+                .onFailure { err -> _backupState.update { it.copy(isBusy = false, statusMessage = "Markdown export failed: ${err.message}") } }
+        }
+    }
+
     fun importJson(uri: Uri) {
         viewModelScope.launch {
             _backupState.update { it.copy(isBusy = true, statusMessage = null) }
             backupManager.importJsonFromUri(uri)
                 .onSuccess { stats ->
                     _backupState.update {
-                        it.copy(isBusy = false, statusMessage = "Imported ${stats.habitsRestored} habits & ${stats.completionsRestored} logs.")
+                        it.copy(isBusy = false, statusMessage = "Imported ${stats.habitsRestored} habits, ${stats.tasksRestored} tasks & ${stats.completionsRestored} logs.")
                     }
                 }
                 .onFailure { err ->
@@ -123,7 +143,7 @@ class SettingsViewModel @Inject constructor(
                     _backupState.update {
                         it.copy(
                             isBusy = false,
-                            statusMessage = "Imported ${stats.habitsRestored} habits & ${stats.photosRestored} photos.",
+                            statusMessage = "Imported ${stats.habitsRestored} habits, ${stats.tasksRestored} tasks & ${stats.photosRestored} photos.",
                         )
                     }
                 }
@@ -147,4 +167,15 @@ class SettingsViewModel @Inject constructor(
             preferencesRepository.setAutoBackupEnabled(enabled)
         }
     }
+
+    fun updateDiscreetNotifications(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDiscreetNotifications(enabled)
+        }
+    }
+
+    fun enablePinLock(pin: String): Boolean = appLockManager.setPinAndEnableLock(pin)
+    fun disablePinLock() = appLockManager.disableLock()
+    fun setBiometricEnabled(enabled: Boolean) = appLockManager.setBiometricEnabled(enabled)
+    fun setSecureRecentsEnabled(enabled: Boolean) = appLockManager.setSecureRecentsEnabled(enabled)
 }

@@ -141,7 +141,10 @@ fun ClassicHeatmapView(
                         hapticsEnabled = hapticsEnabled,
                         isDragging = isDragging,
                         onToggleToday = {
-                            if (item.habit.type == HabitType.MEASURABLE) {
+                            if (item.habit.type == HabitType.MEASURABLE ||
+                                item.habit.type == HabitType.DURATION ||
+                                (item.habit.type == HabitType.QUIT && item.habit.dailyCap != null)
+                            ) {
                                 onOpenNumericDialog(item)
                             } else {
                                 if (hapticsEnabled) StrideHaptics.performCheckIn(view)
@@ -264,12 +267,31 @@ private fun ClassicHabitCard(
                 Spacer(Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = model.habit.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = model.habit.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                        model.tags.take(3).forEach { tag ->
+                            com.meatproxy.habittracker.core.designsystem.components.TagPillBadge(
+                                tag = tag,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            )
+                        }
+                        if (model.tags.size > 3) {
+                            com.meatproxy.habittracker.core.designsystem.components.TagOverflowBadge(
+                                remainingCount = model.tags.size - 3,
+                                modifier = Modifier.align(Alignment.CenterVertically),
+                            )
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -370,8 +392,11 @@ private fun ClassicHabitCard(
                             }
                         }
 
-                        HabitType.MEASURABLE -> {
-                            if (model.todayValue > 0.0) {
+                        HabitType.MEASURABLE,
+                        HabitType.DURATION,
+                        -> {
+                            val isAtMost = model.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+                            if (model.todayValue > 0.0 || model.isTodayLogged || isAtMost) {
                                 Text(
                                     text = formatNumber(model.todayValue),
                                     style = MaterialTheme.typography.labelSmall,
@@ -405,10 +430,17 @@ private fun ClassicHabitCard(
                 accentColor = accent,
             )
 
-            if (model.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE) {
+            if (com.meatproxy.habittracker.core.domain.engine.ColorPhaseEngine.shouldShowLegend(
+                    habit = model.habit,
+                    context = model.colorPhaseContext,
+                )
+            ) {
                 Spacer(Modifier.height(8.dp))
                 com.meatproxy.habittracker.features.habits.ui.components.ColorPhaseLegendRow(
-                    items = com.meatproxy.habittracker.core.domain.engine.ColorPhaseEngine.buildLegend(model.habit),
+                    items = com.meatproxy.habittracker.core.domain.engine.ColorPhaseEngine.buildLegend(
+                        habit = model.habit,
+                        context = model.colorPhaseContext,
+                    ),
                 )
             }
         }

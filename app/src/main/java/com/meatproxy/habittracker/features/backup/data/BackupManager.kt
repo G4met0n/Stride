@@ -92,6 +92,12 @@ class BackupManager @Inject constructor(
                     startEpochDay = it.startEpochDay,
                     dueMinutesOfDay = it.dueMinutesOfDay,
                     streakGoal = it.streakGoal,
+                    projectId = it.projectId,
+                    stretchValue = it.stretchValue,
+                    dailyCap = it.dailyCap,
+                    reminderUrgency = it.reminderUrgency,
+                    timerEnabled = it.timerEnabled,
+                    timerAutoLog = it.timerAutoLog,
                     sortOrder = it.sortOrder,
                     isArchived = it.isArchived,
                     createdAtEpochMs = it.createdAtEpochMs,
@@ -122,6 +128,73 @@ class BackupManager @Inject constructor(
             reminders = database.reminderDao().getAllReminders().map {
                 BackupReminder(it.id, it.habitId, it.minutesOfDay, it.daysMask, it.isEnabled, it.customMessage)
             },
+            projects = database.projectDao().getAllProjects().map {
+                com.meatproxy.habittracker.features.backup.domain.BackupProject(
+                    id = it.id,
+                    name = it.name,
+                    colorKey = it.colorKey,
+                    iconType = it.iconType.name,
+                    iconValue = it.iconValue,
+                    parentId = it.parentId,
+                    isArchived = it.isArchived,
+                    sortOrder = it.sortOrder,
+                    createdAtEpochMs = it.createdAtEpochMs,
+                    updatedAtEpochMs = it.updatedAtEpochMs,
+                )
+            },
+            tasks = database.taskDao().getAllTasks().map {
+                com.meatproxy.habittracker.features.backup.domain.BackupTask(
+                    id = it.id,
+                    title = it.title,
+                    notes = it.notes,
+                    projectId = it.projectId,
+                    priority = it.priority,
+                    dueEpochDay = it.dueEpochDay,
+                    dueMinutesOfDay = it.dueMinutesOfDay,
+                    durationMinutes = it.durationMinutes,
+                    status = it.status.name,
+                    completedAtEpochMs = it.completedAtEpochMs,
+                    completedEpochDay = it.completedEpochDay,
+                    recurrenceType = it.recurrenceType?.name,
+                    recurrenceDaysMask = it.recurrenceDaysMask,
+                    recurrenceInterval = it.recurrenceInterval,
+                    recurrenceAnchor = it.recurrenceAnchor.name,
+                    reminderUrgency = it.reminderUrgency,
+                    sortOrder = it.sortOrder,
+                    isArchived = it.isArchived,
+                    createdAtEpochMs = it.createdAtEpochMs,
+                    updatedAtEpochMs = it.updatedAtEpochMs,
+                )
+            },
+            entityTags = database.entityTagDao().getAllCrossRefs().map {
+                com.meatproxy.habittracker.features.backup.domain.BackupEntityTag(it.entityType.name, it.entityId, it.tagId)
+            },
+            subItems = database.subItemDao().getAllSubItems().map {
+                com.meatproxy.habittracker.features.backup.domain.BackupSubItem(
+                    id = it.id,
+                    ownerType = it.ownerType.name,
+                    ownerId = it.ownerId,
+                    parentSubItemId = it.parentSubItemId,
+                    title = it.title,
+                    sortOrder = it.sortOrder,
+                    dueMinutesOfDay = it.dueMinutesOfDay,
+                    isCompleted = it.isCompleted,
+                )
+            },
+            focusSessions = database.focusSessionDao().getAllSessions().map {
+                com.meatproxy.habittracker.features.backup.domain.BackupFocusSession(
+                    id = it.id,
+                    ownerType = it.ownerType?.name,
+                    ownerId = it.ownerId,
+                    projectId = it.projectId,
+                    mode = it.mode.name,
+                    startedAtEpochMs = it.startedAtEpochMs,
+                    endedAtEpochMs = it.endedAtEpochMs,
+                    plannedSeconds = it.plannedSeconds,
+                    elapsedSeconds = it.elapsedSeconds,
+                    logicalEpochDay = it.logicalEpochDay,
+                )
+            },
         )
     }
 
@@ -131,6 +204,24 @@ class BackupManager @Inject constructor(
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
             } ?: error("Unable to open output stream for JSON export.")
+        }
+    }
+
+    suspend fun exportCsvToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val csv = com.meatproxy.habittracker.features.backup.domain.OpenDataExporter.toCsv(buildPayload())
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(csv.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open output stream for CSV export.")
+        }
+    }
+
+    suspend fun exportMarkdownToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val md = com.meatproxy.habittracker.features.backup.domain.OpenDataExporter.toMarkdown(buildPayload())
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(md.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open output stream for Markdown export.")
         }
     }
 
@@ -262,8 +353,33 @@ class BackupManager @Inject constructor(
     ): BackupRestoreStats {
         database.withTransaction {
             // Clear top-level tables (cascade deletes children cleanly)
+            database.focusSessionDao().deleteAllSessions()
+            database.subItemDao().deleteAllSubItems()
+            database.entityTagDao().deleteAllCrossRefs()
+            database.taskDao().deleteAllTasks()
+            database.projectDao().deleteAllProjects()
             database.habitDao().deleteAllHabits()
             database.categoryDao().getAllCategories().forEach { database.categoryDao().deleteCategory(it.id) }
+
+            // Restore projects first (referenced by tasks, focus_sessions, and parent_id)
+            // Insert root projects before children to satisfy self-referential FK
+            val orderedProjects = payload.projects.sortedBy { if (it.parentId == null) 0 else 1 }
+            database.projectDao().upsertProjects(
+                orderedProjects.map {
+                    com.meatproxy.habittracker.core.database.entity.ProjectEntity(
+                        id = it.id,
+                        name = it.name,
+                        colorKey = it.colorKey,
+                        iconType = runCatching { IconType.valueOf(it.iconType) }.getOrDefault(IconType.VECTOR),
+                        iconValue = it.iconValue,
+                        parentId = it.parentId,
+                        isArchived = it.isArchived,
+                        sortOrder = it.sortOrder,
+                        createdAtEpochMs = it.createdAtEpochMs,
+                        updatedAtEpochMs = it.updatedAtEpochMs,
+                    )
+                },
+            )
 
             database.habitDao().upsertHabits(
                 payload.habits.map {
@@ -287,6 +403,12 @@ class BackupManager @Inject constructor(
                         startEpochDay = it.startEpochDay,
                         dueMinutesOfDay = it.dueMinutesOfDay,
                         streakGoal = it.streakGoal,
+                        projectId = it.projectId,
+                        stretchValue = it.stretchValue,
+                        dailyCap = it.dailyCap,
+                        reminderUrgency = it.reminderUrgency,
+                        timerEnabled = it.timerEnabled,
+                        timerAutoLog = it.timerAutoLog,
                         sortOrder = it.sortOrder,
                         isArchived = it.isArchived,
                         createdAtEpochMs = it.createdAtEpochMs,
@@ -342,6 +464,81 @@ class BackupManager @Inject constructor(
                     HabitReminderEntity(it.id, it.habitId, it.minutesOfDay, it.daysMask, it.isEnabled, it.customMessage)
                 },
             )
+
+            database.taskDao().upsertTasks(
+                payload.tasks.map {
+                    com.meatproxy.habittracker.core.database.entity.TaskEntity(
+                        id = it.id,
+                        title = it.title,
+                        notes = it.notes,
+                        projectId = it.projectId,
+                        priority = it.priority,
+                        dueEpochDay = it.dueEpochDay,
+                        dueMinutesOfDay = it.dueMinutesOfDay,
+                        durationMinutes = it.durationMinutes,
+                        status = runCatching { com.meatproxy.habittracker.core.domain.model.TaskStatus.valueOf(it.status) }
+                            .getOrDefault(com.meatproxy.habittracker.core.domain.model.TaskStatus.OPEN),
+                        completedAtEpochMs = it.completedAtEpochMs,
+                        completedEpochDay = it.completedEpochDay,
+                        recurrenceType = it.recurrenceType?.let { r -> runCatching { ScheduleType.valueOf(r) }.getOrNull() },
+                        recurrenceDaysMask = it.recurrenceDaysMask,
+                        recurrenceInterval = it.recurrenceInterval,
+                        recurrenceAnchor = runCatching { com.meatproxy.habittracker.core.domain.model.RecurrenceAnchor.valueOf(it.recurrenceAnchor) }
+                            .getOrDefault(com.meatproxy.habittracker.core.domain.model.RecurrenceAnchor.FIXED),
+                        reminderUrgency = it.reminderUrgency,
+                        sortOrder = it.sortOrder,
+                        isArchived = it.isArchived,
+                        createdAtEpochMs = it.createdAtEpochMs,
+                        updatedAtEpochMs = it.updatedAtEpochMs,
+                    )
+                },
+            )
+
+            database.entityTagDao().upsertCrossRefs(
+                payload.entityTags.mapNotNull {
+                    val ownerType = runCatching { com.meatproxy.habittracker.core.domain.model.EntityOwnerType.valueOf(it.entityType) }.getOrNull()
+                        ?: return@mapNotNull null
+                    com.meatproxy.habittracker.core.database.entity.EntityTagCrossRef(ownerType, it.entityId, it.tagId)
+                },
+            )
+
+            val orderedSubItems = payload.subItems.sortedBy { if (it.parentSubItemId == null) 0 else 1 }
+            database.subItemDao().upsertSubItems(
+                orderedSubItems.mapNotNull {
+                    val ownerType = runCatching { com.meatproxy.habittracker.core.domain.model.EntityOwnerType.valueOf(it.ownerType) }.getOrNull()
+                        ?: return@mapNotNull null
+                    com.meatproxy.habittracker.core.database.entity.SubItemEntity(
+                        id = it.id,
+                        ownerType = ownerType,
+                        ownerId = it.ownerId,
+                        parentSubItemId = it.parentSubItemId,
+                        title = it.title,
+                        sortOrder = it.sortOrder,
+                        dueMinutesOfDay = it.dueMinutesOfDay,
+                        isCompleted = it.isCompleted,
+                    )
+                },
+            )
+
+            database.focusSessionDao().upsertSessions(
+                payload.focusSessions.map {
+                    com.meatproxy.habittracker.core.database.entity.FocusSessionEntity(
+                        id = it.id,
+                        ownerType = it.ownerType?.let { o ->
+                            runCatching { com.meatproxy.habittracker.core.domain.model.EntityOwnerType.valueOf(o) }.getOrNull()
+                        },
+                        ownerId = it.ownerId,
+                        projectId = it.projectId,
+                        mode = runCatching { com.meatproxy.habittracker.core.domain.model.FocusMode.valueOf(it.mode) }
+                            .getOrDefault(com.meatproxy.habittracker.core.domain.model.FocusMode.POMODORO),
+                        startedAtEpochMs = it.startedAtEpochMs,
+                        endedAtEpochMs = it.endedAtEpochMs,
+                        plannedSeconds = it.plannedSeconds,
+                        elapsedSeconds = it.elapsedSeconds,
+                        logicalEpochDay = it.logicalEpochDay,
+                    )
+                },
+            )
         }
 
         reminderScheduler.rescheduleAll()
@@ -352,6 +549,8 @@ class BackupManager @Inject constructor(
             completionsRestored = payload.completions.size,
             journalEntriesRestored = payload.journalEntries.size,
             photosRestored = photosRestored,
+            tasksRestored = payload.tasks.size,
+            projectsRestored = payload.projects.size,
         )
     }
 

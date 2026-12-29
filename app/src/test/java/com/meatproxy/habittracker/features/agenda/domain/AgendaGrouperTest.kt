@@ -39,4 +39,24 @@ class AgendaGrouperTest {
             .inOrder()
         assertThat(AgendaGrouper.formatMinutes(9 * 60 + 5)).isEqualTo("09:05")
     }
+
+    @Test
+    fun `custom AgendaTimePresets shift Night cutoff from 21_00 to 20_00`() {
+        val customPresets = com.meatproxy.habittracker.core.domain.model.AgendaTimePresets(
+            morningMinutes = 7 * 60,
+            afternoonMinutes = 12 * 60,
+            eveningMinutes = 18 * 60,
+            nightMinutes = 20 * 60,
+        )
+        val items = listOf(
+            entry("evening_item", 18 * 60 + 30),
+            entry("night_item", 20 * 60),
+        )
+        val sections = AgendaGrouper.groupByPeriod(items, customPresets)
+        assertThat(sections.map { it.period }).containsExactly(
+            AgendaPeriod.EVENING,
+            AgendaPeriod.NIGHT,
+        ).inOrder()
+        assertThat(sections[1].items.single().habit.id).isEqualTo("night_item")
+    }
 }

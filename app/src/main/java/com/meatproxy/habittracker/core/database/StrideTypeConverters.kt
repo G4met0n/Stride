@@ -36,12 +36,46 @@ class StrideTypeConverters {
 
     @TypeConverter
     fun toTargetMode(value: String): com.meatproxy.habittracker.core.domain.model.TargetMode =
-        com.meatproxy.habittracker.core.domain.model.TargetMode.valueOf(value)
+        runCatching { com.meatproxy.habittracker.core.domain.model.TargetMode.valueOf(value) }
+            .getOrDefault(com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST)
 
     @TypeConverter
     fun fromColorPhaseMode(value: com.meatproxy.habittracker.core.domain.model.ColorPhaseMode): String = value.name
 
     @TypeConverter
     fun toColorPhaseMode(value: String): com.meatproxy.habittracker.core.domain.model.ColorPhaseMode =
-        com.meatproxy.habittracker.core.domain.model.ColorPhaseMode.valueOf(value)
+        runCatching { com.meatproxy.habittracker.core.domain.model.ColorPhaseMode.valueOf(value) }
+            .getOrDefault(com.meatproxy.habittracker.core.domain.model.ColorPhaseMode.AUTOMATIC)
+
+    @TypeConverter
+    fun fromEntityOwnerType(value: com.meatproxy.habittracker.core.domain.model.EntityOwnerType): String =
+        value.name
+
+    @TypeConverter
+    fun toEntityOwnerType(value: String): com.meatproxy.habittracker.core.domain.model.EntityOwnerType =
+        com.meatproxy.habittracker.core.domain.model.EntityOwnerType.valueOf(value)
+
+    @TypeConverter
+    fun fromTaskStatus(value: com.meatproxy.habittracker.core.domain.model.TaskStatus): String =
+        value.name
+
+    @TypeConverter
+    fun toTaskStatus(value: String): com.meatproxy.habittracker.core.domain.model.TaskStatus =
+        com.meatproxy.habittracker.core.domain.model.TaskStatus.valueOf(value)
+
+    @TypeConverter
+    fun fromRecurrenceAnchor(value: com.meatproxy.habittracker.core.domain.model.RecurrenceAnchor): String =
+        value.name
+
+    @TypeConverter
+    fun toRecurrenceAnchor(value: String): com.meatproxy.habittracker.core.domain.model.RecurrenceAnchor =
+        com.meatproxy.habittracker.core.domain.model.RecurrenceAnchor.valueOf(value)
+
+    @TypeConverter
+    fun fromFocusMode(value: com.meatproxy.habittracker.core.domain.model.FocusMode): String =
+        value.name
+
+    @TypeConverter
+    fun toFocusMode(value: String): com.meatproxy.habittracker.core.domain.model.FocusMode =
+        com.meatproxy.habittracker.core.domain.model.FocusMode.valueOf(value)
 }

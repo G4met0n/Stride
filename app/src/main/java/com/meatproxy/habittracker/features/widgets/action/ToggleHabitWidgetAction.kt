@@ -10,16 +10,19 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.meatproxy.habittracker.features.widgets.data.WidgetDataLoader
+import com.meatproxy.habittracker.features.widgets.ui.CombinedAgendaWidget
 import com.meatproxy.habittracker.features.widgets.ui.MediumHabitWidget
 import com.meatproxy.habittracker.features.widgets.ui.MultiHabitWidget
+import com.meatproxy.habittracker.features.widgets.ui.QuickAddWidget
 import com.meatproxy.habittracker.features.widgets.ui.SmallHabitWidget
+import com.meatproxy.habittracker.features.widgets.ui.TodayTasksWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
  * Interactive tap-to-complete Glance ActionCallback for Boolean habits.
- * Checks off a habit directly in Room and immediately forces all Glance widgets to push fresh RemoteViews.
  */
 class ToggleHabitWidgetAction : ActionCallback {
     override suspend fun onAction(
@@ -42,6 +45,27 @@ class ToggleHabitWidgetAction : ActionCallback {
 }
 
 /**
+ * Interactive tap-to-complete Glance ActionCallback for Tasks.
+ */
+class ToggleTaskWidgetAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters,
+    ) {
+        val taskId = parameters[KEY_TASK_ID] ?: return
+        val ep = WidgetDataLoader.entryPoint(context)
+        val task = ep.taskRepository().observeActiveTasks().first().firstOrNull { it.id == taskId } ?: return
+        ep.taskRepository().toggleCompleted(task)
+        WidgetUpdateHelper.refreshAllWidgets(context)
+    }
+
+    companion object {
+        val KEY_TASK_ID = ActionParameters.Key<String>("task_id")
+    }
+}
+
+/**
  * Forces immediate, non-cancellable, non-coalesced RemoteViews updates for every active Glance widget instance
  * by bumping each widget's Preferences state nonce before calling `widget.update(...)`.
  */
@@ -52,6 +76,9 @@ object WidgetUpdateHelper {
         refreshWidgetClass(appContext, SmallHabitWidget(), nonce)
         refreshWidgetClass(appContext, MediumHabitWidget(), nonce)
         refreshWidgetClass(appContext, MultiHabitWidget(), nonce)
+        refreshWidgetClass(appContext, TodayTasksWidget(), nonce)
+        refreshWidgetClass(appContext, CombinedAgendaWidget(), nonce)
+        refreshWidgetClass(appContext, QuickAddWidget(), nonce)
     }
 
     private suspend fun <T : GlanceAppWidget> refreshWidgetClass(

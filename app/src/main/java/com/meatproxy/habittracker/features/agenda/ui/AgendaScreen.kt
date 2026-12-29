@@ -331,9 +331,7 @@ fun AgendaScreen(
         NumericLogDialog(
             habit = target.habit,
             currentValue = target.currentValue,
-            isFreeDay = target.isFreeDay,
             onConfirmValue = { viewModel.setNumericValue(target.habit, it) },
-            onToggleFreeDay = { viewModel.toggleFreeDay(target.habit) },
             onDismiss = { numericTarget = null },
         )
     }

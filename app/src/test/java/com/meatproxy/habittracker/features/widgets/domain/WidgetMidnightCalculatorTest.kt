@@ -31,4 +31,17 @@ class WidgetMidnightCalculatorTest {
         assertThat(nextZoned.toLocalDate()).isEqualTo(eveOfDst.toLocalDate().plusDays(1))
         assertThat(nextMs).isGreaterThan(eveOfDst.toInstant().toEpochMilli())
     }
+
+    @Test
+    fun `nextMidnightEpochMs respects custom day rollover hour`() {
+        val zone = ZoneId.of("Europe/Prague")
+        val twoAm = ZonedDateTime.of(2026, 12, 29, 2, 0, 0, 0, zone)
+        val nextMs = WidgetMidnightCalculator.nextMidnightEpochMs(twoAm, rolloverHour = 4)
+        val nextZoned = Instant.ofEpochMilli(nextMs).atZone(zone)
+
+        assertThat(nextZoned.toLocalDate()).isEqualTo(twoAm.toLocalDate())
+        assertThat(nextZoned.hour).isEqualTo(4)
+        assertThat(nextZoned.minute).isEqualTo(0)
+        assertThat(nextZoned.second).isEqualTo(5)
+    }
 }

@@ -37,9 +37,6 @@ object ScheduleEngine {
         if (epochDay < habit.startEpochDay) return DayScheduleState.BEFORE_START
 
         val completion = completionsByDay[epochDay]
-        if (completion?.status == CompletionStatus.SKIPPED_FREE_DAY) {
-            return DayScheduleState.FREE_REST_DAY
-        }
 
         return when (habit.scheduleType) {
             ScheduleType.DAILY -> DayScheduleState.SCHEDULED
@@ -114,7 +111,12 @@ object ScheduleEngine {
     ): Boolean {
         if (date.toEpochDay() < habit.startEpochDay) return false
         return when (habit.type) {
-            HabitType.QUIT -> completion?.status != CompletionStatus.RELAPSE
+            HabitType.QUIT -> {
+                if (completion == null) return true
+                if (completion.status == CompletionStatus.RELAPSE) return false
+                val cap = habit.dailyCap
+                if (cap != null) completion.value <= cap else true
+            }
             HabitType.BOOLEAN -> {
                 completion != null &&
                     completion.status != CompletionStatus.RELAPSE &&
@@ -123,7 +125,19 @@ object ScheduleEngine {
             }
             HabitType.COUNTED,
             HabitType.MEASURABLE,
+            HabitType.DURATION,
             -> {
+                if (habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST) {
+                    // For At Most habits, 0 (including unlogged days >= startEpochDay) counts as good
+                    // until the user exceeds the configured limit.
+                    if (completion == null) return true
+                    if (completion.status == CompletionStatus.RELAPSE ||
+                        completion.status == CompletionStatus.SKIPPED_FREE_DAY
+                    ) {
+                        return false
+                    }
+                    return completion.value >= 0.0 && completion.value <= habit.targetValue.coerceAtLeast(0.0)
+                }
                 if (completion == null) return false
                 if (completion.status == CompletionStatus.RELAPSE ||
                     completion.status == CompletionStatus.SKIPPED_FREE_DAY
@@ -133,6 +147,8 @@ object ScheduleEngine {
                 when (habit.targetMode) {
                     com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST ->
                         completion.value >= habit.targetValue.coerceAtLeast(1e-9)
+                    com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST ->
+                        completion.value >= 0.0 && completion.value <= habit.targetValue.coerceAtLeast(0.0)
                     com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE -> {
                         val diff = kotlin.math.abs(completion.value - habit.targetValue)
                         completion.value > 0.0 && diff <= habit.idealTolerance.coerceAtLeast(0.0)
@@ -143,8 +159,25 @@ object ScheduleEngine {
     }
 
     /**
-     * Returns normalized completion quality in [0f..1f] for heatmap shading and Habit Score.
-     * For [TargetMode.IDEAL_RANGE], both under-target and over-target deviations reduce the score symmetrically.
+     * Returns true if [habit] has a configured stretch target and [value] meets or exceeds it.
+     */
+    fun isStretchMet(habit: Habit, value: Double): Boolean {
+        val stretch = habit.stretchValue ?: return false
+        if (!habit.type.isNumeric) return false
+        return when (habit.targetMode) {
+            com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST ->
+                stretch > habit.targetValue && value >= stretch
+            com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST ->
+                stretch >= 0.0 && stretch < habit.targetValue && value >= 0.0 && value <= stretch
+            com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE -> false
+        }
+    }
+
+    /**
+     * Returns normalized completion quality in [0f..1f] for heatmap shading.
+     * - [TargetMode.AT_LEAST]: more is better (1.0f at >= target).
+     * - [TargetMode.AT_MOST]: less is better (1.0f at 0/unlogged, stays strong up to target, degrades above target).
+     * - [TargetMode.IDEAL_RANGE]: both under-target and over-target deviations reduce the score symmetrically.
      */
     fun completionRatio(
         habit: Habit,
@@ -153,32 +186,51 @@ object ScheduleEngine {
     ): Float {
         if (date.toEpochDay() < habit.startEpochDay) return 0f
         return when (habit.type) {
-            HabitType.QUIT -> if (completion?.status == CompletionStatus.RELAPSE) 0f else 1f
+            HabitType.QUIT -> if (isDayFulfilled(habit, date, completion)) 1f else 0f
             HabitType.BOOLEAN -> if (isDayFulfilled(habit, date, completion)) 1f else 0f
             HabitType.COUNTED,
             HabitType.MEASURABLE,
+            HabitType.DURATION,
             -> {
-                if (completion == null ||
-                    completion.status == CompletionStatus.RELAPSE ||
-                    completion.status == CompletionStatus.SKIPPED_FREE_DAY ||
-                    completion.value <= 0.0
+                if (completion?.status == CompletionStatus.RELAPSE ||
+                    completion?.status == CompletionStatus.SKIPPED_FREE_DAY
                 ) {
-                    0f
-                } else {
-                    val target = habit.targetValue.coerceAtLeast(1e-9)
-                    when (habit.targetMode) {
-                        com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST ->
-                            (completion.value / target).toFloat().coerceIn(0f, 1f)
-                        com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE -> {
-                            val diff = kotlin.math.abs(completion.value - target)
-                            val tol = habit.idealTolerance.coerceAtLeast(0.0)
-                            if (diff <= tol) {
-                                1f
-                            } else {
-                                val excess = diff - tol
-                                val maxSpread = (target * 0.5).coerceAtLeast(1.0)
-                                (1.0 - (excess / maxSpread)).toFloat().coerceIn(0.08f, 1f)
-                            }
+                    return 0f
+                }
+                when (habit.targetMode) {
+                    com.meatproxy.habittracker.core.domain.model.TargetMode.AT_LEAST -> {
+                        if (completion == null || completion.value <= 0.0) return 0f
+                        val target = habit.targetValue.coerceAtLeast(1e-9)
+                        (completion.value / target).toFloat().coerceIn(0f, 1f)
+                    }
+                    com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST -> {
+                        // Unlogged day >= startEpochDay has implicit value 0.0 -> optimal (1f) until exceeded.
+                        val value = (completion?.value ?: 0.0).coerceAtLeast(0.0)
+                        val target = habit.targetValue.coerceAtLeast(0.0)
+                        if (target <= 0.0) {
+                            if (value <= 0.0) 1f else 0.12f
+                        } else if (value <= target) {
+                            // 0 -> 1.0f (best), target -> 0.72f (still clearly fulfilled)
+                            val frac = (value / target).coerceIn(0.0, 1.0)
+                            (1.0 - frac * 0.28).toFloat()
+                        } else {
+                            // Over limit -> degrades sharply as value exceeds target
+                            val excess = value - target
+                            val spread = target.coerceAtLeast(1.0)
+                            (0.45 - (excess / spread) * 0.35).toFloat().coerceIn(0.08f, 0.45f)
+                        }
+                    }
+                    com.meatproxy.habittracker.core.domain.model.TargetMode.IDEAL_RANGE -> {
+                        if (completion == null || completion.value <= 0.0) return 0f
+                        val target = habit.targetValue.coerceAtLeast(1e-9)
+                        val diff = kotlin.math.abs(completion.value - target)
+                        val tol = habit.idealTolerance.coerceAtLeast(0.0)
+                        if (diff <= tol) {
+                            1f
+                        } else {
+                            val excess = diff - tol
+                            val maxSpread = (target * 0.5).coerceAtLeast(1.0)
+                            (1.0 - (excess / maxSpread)).toFloat().coerceIn(0.08f, 1f)
                         }
                     }
                 }
@@ -198,7 +250,12 @@ object ScheduleEngine {
         if (habit.isArchived) return true
         val state = dayState(habit, date, completionsByDay, firstDayOfWeek)
         if (state != DayScheduleState.SCHEDULED) return true
-        if (habit.type == HabitType.QUIT) return false // Quit habits can still get motivational check-in reminders
+        // Quit and At Most habits stay active throughout the day so reminders still check in
+        if (habit.type == HabitType.QUIT ||
+            (habit.type.isNumeric && habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST)
+        ) {
+            return false
+        }
         return isDayFulfilled(habit, date, completionsByDay[date.toEpochDay()])
     }
 

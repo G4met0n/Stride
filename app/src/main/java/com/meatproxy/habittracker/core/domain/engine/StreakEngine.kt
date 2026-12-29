@@ -13,9 +13,9 @@ import java.time.YearMonth
 import kotlin.math.max
 
 /**
- * Pure-Kotlin streak and consistency engine.
- * - Free/Rest days never break streaks.
- * - Today has an end-of-day grace period (an uncompleted today does not zero out yesterday's streak).
+ * Pure-Kotlin strict streak and consistency engine.
+ * - Non-scheduled days (e.g. off-weekdays or post-quota days) are naturally neutral; manual rest-day skips are not supported.
+ * - An uncompleted logical "today" is pending until the logical day rolls over; missing any past scheduled day resets the streak cleanly to 0.
  * - Quit habits automatically accumulate clean days and reset on RELAPSE without erasing best streak history.
  * - Weekly/Monthly frequency goals count consecutive fulfilled periods respecting [firstDayOfWeek].
  */
@@ -63,7 +63,8 @@ object StreakEngine {
         for (day in habit.startEpochDay..todayEpoch) {
             totalDays++
             val completion = completionsByDay[day]
-            if (completion?.status == CompletionStatus.RELAPSE) {
+            val clean = ScheduleEngine.isDayFulfilled(habit, LocalDate.ofEpochDay(day), completion)
+            if (!clean) {
                 running = 0
             } else {
                 running++
@@ -72,7 +73,7 @@ object StreakEngine {
             }
         }
 
-        val isCleanToday = completionsByDay[todayEpoch]?.status != CompletionStatus.RELAPSE
+        val isCleanToday = ScheduleEngine.isDayFulfilled(habit, LocalDate.ofEpochDay(todayEpoch), completionsByDay[todayEpoch])
         val consistency = if (totalDays > 0) (totalClean.toDouble() / totalDays) * 100.0 else 0.0
 
         return StreakSummary(

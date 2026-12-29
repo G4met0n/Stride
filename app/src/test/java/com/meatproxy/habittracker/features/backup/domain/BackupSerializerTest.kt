@@ -61,4 +61,43 @@ class BackupSerializerTest {
         )
         assertThat(BackupSerializer.decodeAndValidate(orphanCompletion).isFailure).isTrue()
     }
+
+    @Test
+    fun `decodeAndValidate decodes legacy v2 JSON without v3 fields and round-trips v3 tasks and projects`() {
+        val legacyV2Json = """
+            {
+              "schemaVersion": 2,
+              "exportedAtEpochMs": 1770000000000,
+              "habits": [
+                { "id": "h1", "name": "Read", "startEpochDay": 20500 }
+              ]
+            }
+        """.trimIndent()
+
+        val legacyDecoded = BackupSerializer.decodeAndValidate(legacyV2Json).getOrThrow()
+        assertThat(legacyDecoded.habits).hasSize(1)
+        assertThat(legacyDecoded.projects).isEmpty()
+        assertThat(legacyDecoded.tasks).isEmpty()
+
+        val v3Payload = StrideBackupPayload(
+            schemaVersion = StrideBackupPayload.CURRENT_SCHEMA_VERSION,
+            exportedAtEpochMs = 1_770_000_000_000L,
+            projects = listOf(BackupProject(id = "p1", name = "Work", colorKey = "indigo")),
+            tasks = listOf(
+                BackupTask(
+                    id = "t1",
+                    title = "Ship Slice 2",
+                    projectId = "p1",
+                    priority = 1,
+                    dueEpochDay = 20_500L,
+                ),
+            ),
+            entityTags = listOf(BackupEntityTag("TASK", "t1", "tag1")),
+        )
+        val roundTripped = BackupSerializer.decodeAndValidate(BackupSerializer.encode(v3Payload)).getOrThrow()
+        assertThat(roundTripped.projects).hasSize(1)
+        assertThat(roundTripped.tasks).hasSize(1)
+        assertThat(roundTripped.tasks.first().priority).isEqualTo(1)
+        assertThat(roundTripped.entityTags).hasSize(1)
+    }
 }

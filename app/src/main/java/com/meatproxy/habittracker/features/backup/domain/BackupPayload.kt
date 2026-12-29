@@ -17,9 +17,14 @@ data class StrideBackupPayload(
     val categories: List<BackupCategory> = emptyList(),
     val habitCategories: List<BackupHabitCategory> = emptyList(),
     val reminders: List<BackupReminder> = emptyList(),
+    val projects: List<BackupProject> = emptyList(),
+    val tasks: List<BackupTask> = emptyList(),
+    val entityTags: List<BackupEntityTag> = emptyList(),
+    val subItems: List<BackupSubItem> = emptyList(),
+    val focusSessions: List<BackupFocusSession> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }
 
@@ -44,6 +49,12 @@ data class BackupHabit(
     val startEpochDay: Long,
     val dueMinutesOfDay: Int? = null,
     val streakGoal: Int? = null,
+    val projectId: String? = null,
+    val stretchValue: Double? = null,
+    val dailyCap: Double? = null,
+    val reminderUrgency: Int = 1,
+    val timerEnabled: Boolean = false,
+    val timerAutoLog: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long = 0L,
@@ -122,11 +133,84 @@ data class BackupReminder(
     val customMessage: String? = null,
 )
 
+@Serializable
+data class BackupProject(
+    val id: String,
+    val name: String,
+    val colorKey: String = "emerald",
+    val iconType: String = "VECTOR",
+    val iconValue: String = "folder",
+    val parentId: String? = null,
+    val isArchived: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L,
+)
+
+@Serializable
+data class BackupTask(
+    val id: String,
+    val title: String,
+    val notes: String = "",
+    val projectId: String? = null,
+    val priority: Int = 4,
+    val dueEpochDay: Long? = null,
+    val dueMinutesOfDay: Int? = null,
+    val durationMinutes: Int? = null,
+    val status: String = "OPEN",
+    val completedAtEpochMs: Long? = null,
+    val completedEpochDay: Long? = null,
+    val recurrenceType: String? = null,
+    val recurrenceDaysMask: Int = 0b1111111,
+    val recurrenceInterval: Int = 1,
+    val recurrenceAnchor: String = "FIXED",
+    val reminderUrgency: Int = 1,
+    val sortOrder: Int = 0,
+    val isArchived: Boolean = false,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L,
+)
+
+@Serializable
+data class BackupEntityTag(
+    val entityType: String,
+    val entityId: String,
+    val tagId: String,
+)
+
+@Serializable
+data class BackupSubItem(
+    val id: String,
+    val ownerType: String,
+    val ownerId: String,
+    val parentSubItemId: String? = null,
+    val title: String,
+    val sortOrder: Int = 0,
+    val dueMinutesOfDay: Int? = null,
+    val isCompleted: Boolean = false,
+)
+
+@Serializable
+data class BackupFocusSession(
+    val id: String,
+    val ownerType: String? = null,
+    val ownerId: String? = null,
+    val projectId: String? = null,
+    val mode: String = "POMODORO",
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long,
+    val plannedSeconds: Int = 0,
+    val elapsedSeconds: Int = 0,
+    val logicalEpochDay: Long,
+)
+
 data class BackupRestoreStats(
     val habitsRestored: Int,
     val completionsRestored: Int,
     val journalEntriesRestored: Int,
     val photosRestored: Int,
+    val tasksRestored: Int = 0,
+    val projectsRestored: Int = 0,
 )
 
 data class RollingBackupInfo(
@@ -160,6 +244,12 @@ object BackupSerializer {
         }
         require(payload.completions.all { it.habitId in habitIds }) {
             "Backup contains completions referencing a missing habit."
+        }
+        require(payload.projects.all { it.id.isNotBlank() && it.name.isNotBlank() }) {
+            "Backup contains an invalid project record."
+        }
+        require(payload.tasks.all { it.id.isNotBlank() && it.title.isNotBlank() }) {
+            "Backup contains an invalid task record."
         }
         payload
     }

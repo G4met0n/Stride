@@ -236,8 +236,10 @@ private fun SingleHabitWidgetContent(
                         )
                         val sub = buildString {
                             append("🔥 ${snapshot.streak.currentStreak}d")
-                            if (snapshot.habit.type == HabitType.COUNTED || snapshot.habit.type == HabitType.MEASURABLE) {
+                            if (snapshot.habit.type == HabitType.COUNTED || snapshot.habit.type == HabitType.MEASURABLE || snapshot.habit.type == HabitType.DURATION) {
                                 append(" · ${formatNumber(snapshot.todayValue)}/${formatNumber(snapshot.habit.targetValue)}${snapshot.habit.unit}")
+                            } else if (snapshot.habit.type == HabitType.QUIT && snapshot.habit.dailyCap != null) {
+                                append(" · ${formatNumber(snapshot.todayValue)}/${formatNumber(snapshot.habit.dailyCap)}${snapshot.habit.unit}")
                             } else if (showExtendedHeader && config.showDescription && snapshot.habit.description.isNotBlank()) {
                                 append(" · ${snapshot.habit.description}")
                             }
@@ -265,10 +267,14 @@ private fun SingleHabitWidgetContent(
                                 .clickable(buildCompleteAction(context, snapshot.habit)),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val isNumericDisplay = snapshot.habit.type == HabitType.COUNTED ||
+                                snapshot.habit.type == HabitType.MEASURABLE ||
+                                snapshot.habit.type == HabitType.DURATION ||
+                                (snapshot.habit.type == HabitType.QUIT && snapshot.habit.dailyCap != null)
                             val label = when {
                                 snapshot.isTodayRelapse -> "✕"
                                 isDone -> "✓"
-                                (snapshot.habit.type == HabitType.COUNTED || snapshot.habit.type == HabitType.MEASURABLE) && snapshot.todayValue > 0.0 ->
+                                isNumericDisplay && snapshot.todayValue > 0.0 ->
                                     formatNumber(snapshot.todayValue)
                                 else -> "+"
                             }
@@ -394,14 +400,22 @@ private fun MultiHabitWidgetContent(
                                     maxLines = 1,
                                 )
                                 if (config.showDescription) {
-                                    val sub = if (item.habit.type == HabitType.COUNTED || item.habit.type == HabitType.MEASURABLE) {
-                                        if (isNarrow) {
-                                            "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)}${item.habit.unit}"
-                                        } else {
-                                            "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
+                                    val sub = when {
+                                        item.habit.type == HabitType.COUNTED || item.habit.type == HabitType.MEASURABLE || item.habit.type == HabitType.DURATION -> {
+                                            if (isNarrow) {
+                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)}${item.habit.unit}"
+                                            } else {
+                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.targetValue)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
+                                            }
                                         }
-                                    } else {
-                                        "🔥 ${item.streak.currentStreak}d"
+                                        item.habit.type == HabitType.QUIT && item.habit.dailyCap != null -> {
+                                            if (isNarrow) {
+                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)}${item.habit.unit}"
+                                            } else {
+                                                "${formatNumber(item.todayValue)}/${formatNumber(item.habit.dailyCap)} ${item.habit.unit} · 🔥 ${item.streak.currentStreak}d".trim()
+                                            }
+                                        }
+                                        else -> "🔥 ${item.streak.currentStreak}d"
                                     }
                                     Text(
                                         text = sub,
@@ -427,10 +441,14 @@ private fun MultiHabitWidgetContent(
                                         .clickable(buildCompleteAction(context, item.habit)),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val isNumericDisplay = item.habit.type == HabitType.COUNTED ||
+                                        item.habit.type == HabitType.MEASURABLE ||
+                                        item.habit.type == HabitType.DURATION ||
+                                        (item.habit.type == HabitType.QUIT && item.habit.dailyCap != null)
                                     val label = when {
                                         item.isTodayRelapse -> "✕"
                                         isDone -> "✓"
-                                        (item.habit.type == HabitType.COUNTED || item.habit.type == HabitType.MEASURABLE) && item.todayValue > 0.0 ->
+                                        isNumericDisplay && item.todayValue > 0.0 ->
                                             formatNumber(item.todayValue)
                                         else -> "+"
                                     }

@@ -9,8 +9,6 @@ import com.meatproxy.habittracker.core.domain.model.JournalEntry
 import com.meatproxy.habittracker.core.domain.time.DateProvider
 import com.meatproxy.habittracker.features.habits.data.HabitRepository
 import com.meatproxy.habittracker.features.journal.data.JournalRepository
-import com.meatproxy.habittracker.features.journal.domain.MilestoneDetector
-import com.meatproxy.habittracker.features.journal.domain.StreakMilestoneEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,14 +32,6 @@ sealed interface TimelineFeedItem {
         override val sortTimestamp: Long get() = entry.createdAtEpochMs
         override val key: String get() = "entry-${entry.id}"
     }
-
-    data class MilestoneCard(
-        val event: StreakMilestoneEvent,
-    ) : TimelineFeedItem {
-        override val sortEpochDay: Long get() = event.epochDay
-        override val sortTimestamp: Long get() = Long.MAX_VALUE
-        override val key: String get() = "milestone-${event.habit.id}-${event.epochDay}-${event.milestoneDays}"
-    }
 }
 
 data class JournalTimelineUiState(
@@ -60,41 +50,28 @@ class JournalViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val selectedHabitId = MutableStateFlow<String?>(null)
-    private val today = dateProvider.today()
 
     val uiState: StateFlow<JournalTimelineUiState> = combine(
         habitRepository.observeActiveHabits(),
-        habitRepository.observeCompletionsInRange(today.minusDays(400).toEpochDay(), today.toEpochDay()),
         journalRepository.observeAllEntries(),
         preferencesRepository.preferences,
         selectedHabitId,
-    ) { habits, completions, entries, prefs, filterHabitId ->
+    ) { habits, entries, _, filterHabitId ->
         val currentToday = dateProvider.today()
         val habitMap = habits.associateBy { it.id }
-        val completionsByHabit = completions.groupBy { it.habitId }
 
         val filteredEntries = if (filterHabitId == null) entries else entries.filter { it.habitId == filterHabitId }
-        val entryCards = filteredEntries.map { TimelineFeedItem.EntryCard(it, habitMap[it.habitId]) }
-
-        val milestoneHabits = if (filterHabitId == null) habits else habits.filter { it.id == filterHabitId }
-        val milestoneCards = milestoneHabits.flatMap { habit ->
-            MilestoneDetector.detectMilestones(
-                habit = habit,
-                completions = completionsByHabit[habit.id].orEmpty(),
-                today = currentToday,
-                firstDayOfWeek = prefs.firstDayOfWeek,
-            ).map { TimelineFeedItem.MilestoneCard(it) }
-        }
-
-        val merged = (entryCards + milestoneCards).sortedWith(
-            compareByDescending<TimelineFeedItem> { it.sortEpochDay }
-                .thenByDescending { it.sortTimestamp },
-        )
+        val entryCards = filteredEntries
+            .map { TimelineFeedItem.EntryCard(it, habitMap[it.habitId]) }
+            .sortedWith(
+                compareByDescending<TimelineFeedItem> { it.sortEpochDay }
+                    .thenByDescending { it.sortTimestamp },
+            )
 
         JournalTimelineUiState(
             habits = habits,
             selectedHabitId = filterHabitId,
-            feedItems = merged,
+            feedItems = entryCards,
             todayEpochDay = currentToday.toEpochDay(),
         )
     }.stateIn(

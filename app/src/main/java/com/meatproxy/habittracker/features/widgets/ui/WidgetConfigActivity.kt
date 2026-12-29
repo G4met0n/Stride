@@ -139,8 +139,27 @@ private fun WidgetConfigContent(
     onShowIndicatorChange: (Boolean) -> Unit,
     onSave: () -> Unit,
 ) {
+    var expandAllHabits by remember { mutableStateOf(false) }
+    var expandThemes by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("Configure Widget") }) },
+        bottomBar = {
+            androidx.compose.material3.Surface(
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+            ) {
+                Button(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Save Widget")
+                }
+            }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -151,31 +170,104 @@ private fun WidgetConfigContent(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             if (habits.isNotEmpty()) {
-                Text("Select Habit (Single-Habit Widgets)", style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    habits.forEach { habit ->
-                        FilterChip(
-                            selected = selectedHabitId == habit.id,
-                            onClick = { onSelectHabit(habit.id) },
-                            label = { Text(habit.name) },
-                        )
+                val orderedHabits = remember(habits, selectedHabitId) {
+                    habits.sortedByDescending { it.id == selectedHabitId }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Select Habit (${habits.size})", style = MaterialTheme.typography.titleMedium)
+                    if (habits.size > 6) {
+                        androidx.compose.material3.TextButton(onClick = { expandAllHabits = !expandAllHabits }) {
+                            Text(if (expandAllHabits) "Compact" else "Show all")
+                        }
+                    }
+                }
+                if (expandAllHabits) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        orderedHabits.forEach { habit ->
+                            FilterChip(
+                                selected = selectedHabitId == habit.id,
+                                onClick = { onSelectHabit(habit.id) },
+                                label = { Text(habit.name, maxLines = 1) },
+                            )
+                        }
+                    }
+                } else {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(orderedHabits.size, key = { orderedHabits[it].id }) { idx ->
+                            val habit = orderedHabits[idx]
+                            FilterChip(
+                                selected = selectedHabitId == habit.id,
+                                onClick = { onSelectHabit(habit.id) },
+                                label = { Text(habit.name, maxLines = 1) },
+                            )
+                        }
                     }
                 }
             }
 
-            Text("Widget Theme", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    ThemeMode.SYSTEM to "System",
-                    ThemeMode.LIGHT to "Light",
-                    ThemeMode.DARK to "Dark",
-                    ThemeMode.OLED_BLACK to "Pure Black OLED",
-                ).forEach { (mode, label) ->
-                    FilterChip(
-                        selected = themeMode == mode,
-                        onClick = { onThemeModeChange(mode) },
-                        label = { Text(label) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Widget Theme · ${themeMode.displayName}", style = MaterialTheme.typography.titleMedium)
+                    androidx.compose.material3.TextButton(onClick = { expandThemes = !expandThemes }) {
+                        Text(if (expandThemes) "Collapse" else "All (${ThemeMode.entries.size})")
+                    }
+                }
+                if (expandThemes) {
+                    Text("Light", style = MaterialTheme.typography.labelSmall)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ThemeMode.lightThemes.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                label = { Text(mode.displayName) },
+                            )
+                        }
+                    }
+                    Text("Dark", style = MaterialTheme.typography.labelSmall)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ThemeMode.darkThemes.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                label = { Text(mode.displayName) },
+                            )
+                        }
+                    }
+                } else {
+                    val orderedThemes = remember(themeMode) {
+                        listOf(ThemeMode.SYSTEM) + ThemeMode.lightThemes + ThemeMode.darkThemes
+                    }
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(orderedThemes.size, key = { orderedThemes[it].name }) { idx ->
+                            val mode = orderedThemes[idx]
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChange(mode) },
+                                label = { Text(mode.displayName) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -198,14 +290,6 @@ private fun WidgetConfigContent(
             }
 
             Spacer(Modifier.height(12.dp))
-
-            Button(
-                onClick = onSave,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text("Save Widget")
-            }
         }
     }
 }

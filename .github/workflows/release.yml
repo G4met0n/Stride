@@ -114,16 +114,15 @@ jobs:
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
           ## Stride ${TAG}
 
-          100% free, open-source (MIT), ad-free, offline-first Android habit tracker unifying HabitKit heatmaps, TickOff daily workflows, Ideal-Range color phases, and interactive Jetpack Glance home screen widgets.
+          100% free, open-source (MIT), ad-free, offline-first Android **Habit Tracker + To-Do List + Focus Timer + Daily Planner** all-in-one app. Pure streaks, zero gamification, zero accounts, zero internet permission.
 
           ### Highlights
-          - **HabitKit Views:** 52-week single-pass Compose \`Canvas\` heatmaps (with drag-to-reorder, category filter chips, yesterday quick-toggle), Compact List View, and 3-column swipeable Month Comparison View.
-          - **TickOff Workflows:** Chronological Agenda (Morning / Afternoon / Evening / Anytime), ordered sub-checklists, Journey Journal (zero-permission Photo Picker + offline 320px WebP thumbnails), and global Timeline with automatic streak milestone cards.
-          - **Ideal-Range Target Mode & Color Phases:** Symmetric deviation tracking (both \`<\` and \`>\` worse than target, e.g., Sleep) with Automatic 5-phase colors and Advanced user-defined threshold stops.
-          - **Analytics, Habit Score & Share Cards:** Habit Detail backfill calendar, 2×2 stats, monthly bar chart, Habit Score (0–100, 10 levels, 21-day Smart Ramp-In), and themed PNG exports (Habit Heatmap, Habit Score, Year-in-Review Wrapped).
-          - **Reminders & Offline Backups:** Timezone/DST/reboot-safe reminders with auto-silence on completed & rest days, 7-day rolling local backups with atomic Room restore, and SAF JSON/ZIP export/import.
-          - **Interactive Home Screen Widgets (Jetpack Glance):** Small 2×2 Heatmap, Medium 4×2 Extended Heatmap, and Multi-Habit Interactive List (4×3 default, resizable to 2×3) with floating quick-log dialog, live Room Flow updates, per-widget theme overrides (System/Light/Dark/OLED), nightly midnight refresh, and App Icon Quick Actions.
-          - **Privacy:** Zero accounts, zero analytics, zero telemetry, zero \`INTERNET\` permission.
+          - **Unified Today Command Center, Tasks & Daily Planner:** Cleanly separated Habits + Tasks on Today, full To-Do Tasks (P1–P4 priorities, Inbox, Overdue Queue, nested subtasks, fixed & relative recurrence), global Quick-Add parser (\`#tag\`, \`!1\`, \`tomorrow 5pm\`), and hourly time-blocking Planner.
+          - **Habit Evaluation Modes & Color Phase Presets:** **At Least** (\`≥ target\`), **At Most** (\`≤ limit\`, starting good at \`0\` until exceeded and staying visible all day), and symmetric **Ideal Target** (both too low and too high flagged bad, e.g., 8h sleep: 5h & 11h both bad), with **6 Color Phase Presets** (*Classic Red → Green*, *Habit Accent*, *Main Theme Color*, *Under / Over Spectrum*, *Ocean Depth*, *Sunset Warm*), Advanced exact stops, and Smart In-Place Habit Type Conversion.
+          - **14 Curated Light & Dark Themes + Scalable UI:** 6 Light themes, 8 Dark themes (including Pure Black OLED, Nord Frost, Midnight Ocean, Forest Pine, Plum Nebula, Amber Espresso), inline bordered Tag pills with \`+N\` overflow, customizable **Default Agenda Times** (Morning / Afternoon / Evening / Night), and collapsible/scrollable pickers across Settings, Editors, Planner, and Widget Config.
+          - **Integrated Focus Timer & Stats:** Pomodoro, Countdown, and Stopwatch foreground service with optional per-habit time-unit auto-logging (\`sec\`/\`min\`/\`h\`), Focus Sessions history, combined consistency heatmap, and time-of-day completion charts.
+          - **6 Interactive Home Screen Widgets (Jetpack Glance):** Small Heatmap (2×2), Medium Heatmap (4×2), Multi-Habit List (4×3, resizable to 2×3), Today's Tasks, Combined Agenda, and Quick-Add shortcut with full Light/Dark theme support and reactive Room updates.
+          - **Privacy, Reminders & Offline Backups:** PIN + Biometric App Lock, Discreet Lock-Screen Notifications, per-item notification urgency (*Silent / Standard / Alarm*) with inline actions, 7-day rolling snapshots, and JSON / ZIP / CSV / Markdown export.
 
           ### APK
           | File | Package ID | Size |

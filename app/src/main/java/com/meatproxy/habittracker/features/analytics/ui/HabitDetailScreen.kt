@@ -32,7 +32,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,8 +56,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +74,6 @@ import com.meatproxy.habittracker.core.domain.model.Habit
 import com.meatproxy.habittracker.core.domain.model.HabitType
 import com.meatproxy.habittracker.core.domain.model.TargetMode
 import com.meatproxy.habittracker.features.analytics.domain.MonthlyBarPoint
-import com.meatproxy.habittracker.features.analytics.share.ShareCardRenderer
 import com.meatproxy.habittracker.features.habits.ui.components.ColorPhaseLegendRow
 import com.meatproxy.habittracker.features.habits.ui.components.NumericLogDialog
 import com.meatproxy.habittracker.features.habits.ui.components.YearHeatmapCanvas
@@ -102,9 +100,7 @@ fun HabitDetailScreen(
     val habit = state.habit ?: return
     val strideColors = StrideThemeTokens.colors
     val accent = HabitColorPalette.fromKey(habit.colorKey)
-    val context = LocalContext.current
     val view = LocalView.current
-    val systemDark = isSystemInDarkTheme()
 
     var numericBackfillEpochDay by remember { mutableStateOf<Long?>(null) }
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
@@ -133,22 +129,6 @@ fun HabitDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            val file = ShareCardRenderer.renderHabitCard(
-                                context = context,
-                                habit = habit,
-                                streak = state.streak,
-                                heatmapWeeks = state.heatmapWeeks,
-                                averageValue = state.averageValue,
-                                themeMode = state.preferences.themeMode,
-                                systemDark = systemDark,
-                            )
-                            ShareCardRenderer.sharePng(context, file, "Share ${habit.name} Card")
-                        },
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share PNG card")
-                    }
                     IconButton(onClick = { onEditHabit(habit) }) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit habit")
                     }
@@ -257,9 +237,15 @@ fun HabitDetailScreen(
                         Text("Year Heatmap", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(10.dp))
                         YearHeatmapCanvas(weeks = state.heatmapWeeks, accentColor = accent)
-                        if (habit.targetMode == TargetMode.IDEAL_RANGE) {
+                        val detailPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
+                            defaultPreset = state.preferences.colorPhasePreset,
+                            themeAccentHex = state.preferences.themeMode.resolvedThemeAccentHex(strideColors.isDark),
+                            applyToAtLeast = state.preferences.applyColorPhaseToAtLeast,
+                            isDark = strideColors.isDark,
+                        )
+                        if (ColorPhaseEngine.shouldShowLegend(habit, detailPhaseContext)) {
                             Spacer(Modifier.height(8.dp))
-                            ColorPhaseLegendRow(items = ColorPhaseEngine.buildLegend(habit))
+                            ColorPhaseLegendRow(items = ColorPhaseEngine.buildLegend(habit, detailPhaseContext))
                         }
                     }
                 }
@@ -294,7 +280,7 @@ fun HabitDetailScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
-                                    text = "Tap any day to backfill · Long-press for rest day",
+                                    text = "Tap any day to backfill",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = strideColors.mutedText,
                                 )
@@ -357,30 +343,37 @@ fun HabitDetailScreen(
                                                     .combinedClickable(
                                                         enabled = !cell.isFuture,
                                                         onClick = {
-                                                            if (habit.type == HabitType.MEASURABLE || habit.type == HabitType.COUNTED) {
+                                                            if (habit.type == HabitType.MEASURABLE ||
+                                                                habit.type == HabitType.COUNTED ||
+                                                                habit.type == HabitType.DURATION ||
+                                                                (habit.type == HabitType.QUIT && habit.dailyCap != null)
+                                                            ) {
                                                                 numericBackfillEpochDay = cell.epochDay
                                                             } else {
                                                                 if (state.preferences.hapticsEnabled) StrideHaptics.performCheckIn(view)
                                                                 viewModel.toggleDate(habit, cell.epochDay)
                                                             }
                                                         },
-                                                        onLongClick = {
-                                                            if (state.preferences.hapticsEnabled) StrideHaptics.performTick(view)
-                                                            viewModel.toggleFreeDayForDate(habit, cell.epochDay)
-                                                        },
                                                     ),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    val textColor = when {
+                                                        cell.isFuture -> strideColors.mutedText.copy(alpha = 0.4f)
+                                                        cell.isRelapse -> Color.White
+                                                        cell.overrideColorHex != null || cell.ratio >= 0.55f ->
+                                                            if (androidx.compose.ui.graphics.Color(bg.value).luminance() > 0.36f) {
+                                                                Color(0xFF09090B)
+                                                            } else {
+                                                                Color.White
+                                                            }
+                                                        else -> MaterialTheme.colorScheme.onSurface
+                                                    }
                                                     Text(
                                                         text = "${cell.dayOfMonth}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = if (cell.isToday) FontWeight.Bold else FontWeight.Medium,
-                                                        color = when {
-                                                            cell.isFuture -> strideColors.mutedText.copy(alpha = 0.4f)
-                                                            cell.isRelapse || cell.ratio >= 0.7f -> Color.White
-                                                            else -> MaterialTheme.colorScheme.onSurface
-                                                        },
+                                                        color = textColor,
                                                     )
                                                     if (cell.isFreeDay && cell.ratio <= 0f && !cell.isRelapse && !cell.isFuture) {
                                                         Box(
@@ -508,9 +501,7 @@ fun HabitDetailScreen(
         NumericLogDialog(
             habit = habit,
             currentValue = existing?.value ?: 0.0,
-            isFreeDay = existing?.status == com.meatproxy.habittracker.core.domain.model.CompletionStatus.SKIPPED_FREE_DAY,
             onConfirmValue = { v -> viewModel.setNumericValueForDate(habit, targetDay, v) },
-            onToggleFreeDay = { viewModel.toggleFreeDayForDate(habit, targetDay) },
             onDismiss = { numericBackfillEpochDay = null },
         )
     }

@@ -4,11 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.meatproxy.habittracker.core.datastore.UserPreferences
 import com.meatproxy.habittracker.core.datastore.UserPreferencesRepository
-import com.meatproxy.habittracker.core.domain.engine.HabitScoreEngine
 import com.meatproxy.habittracker.core.domain.engine.StreakEngine
 import com.meatproxy.habittracker.core.domain.model.Habit
 import com.meatproxy.habittracker.core.domain.model.HabitCompletion
-import com.meatproxy.habittracker.core.domain.model.HabitScoreSummary
 import com.meatproxy.habittracker.core.domain.model.JournalEntry
 import com.meatproxy.habittracker.core.domain.model.StreakSummary
 import com.meatproxy.habittracker.core.domain.time.DateProvider
@@ -37,15 +35,14 @@ import javax.inject.Inject
 data class HabitDetailUiState(
     val habit: Habit? = null,
     val streak: StreakSummary = StreakSummary(0, 0, 0, false, 0.0),
-    val habitScore: HabitScoreSummary? = null,
     val averageValue: Double? = null,
     val heatmapWeeks: List<List<HeatmapCell>> = emptyList(),
-    val selectedMonth: YearMonth = YearMonth.now(),
+    val selectedMonth: YearMonth = YearMonth.of(1970, 1),
     val monthCells: List<MonthCalendarCell> = emptyList(),
     val completionsByDay: Map<Long, HabitCompletion> = emptyMap(),
     val monthlyBars: List<MonthlyBarPoint> = emptyList(),
     val journalEntries: List<JournalEntry> = emptyList(),
-    val today: LocalDate = LocalDate.now(),
+    val today: LocalDate = LocalDate.ofEpochDay(0),
     val preferences: UserPreferences = UserPreferences(),
 )
 
@@ -77,10 +74,15 @@ class HabitDetailViewModel @Inject constructor(
                     HabitDetailUiState(today = today, selectedMonth = month, preferences = prefs)
                 } else {
                     val byDay = completions.associateBy { it.epochDay }
+                    val colorPhaseContext = com.meatproxy.habittracker.core.domain.engine.ColorPhaseContext(
+                        defaultPreset = prefs.colorPhasePreset,
+                        themeAccentHex = prefs.themeMode.resolvedThemeAccentHex(systemDark = true),
+                        applyToAtLeast = prefs.applyColorPhaseToAtLeast,
+                        isDark = prefs.themeMode.resolvedIsDark(systemDark = true),
+                    )
                     HabitDetailUiState(
                         habit = habit,
                         streak = StreakEngine.calculate(habit, completions, today, prefs.firstDayOfWeek),
-                        habitScore = HabitScoreEngine.calculateHabitScore(habit, completions, today, prefs.firstDayOfWeek),
                         averageValue = AnalyticsCalculator.averageLoggedValue(habit, completions),
                         heatmapWeeks = HabitGridLayout.buildHeatmapWeeks(
                             habit = habit,
@@ -88,6 +90,7 @@ class HabitDetailViewModel @Inject constructor(
                             today = today,
                             firstDayOfWeek = prefs.firstDayOfWeek,
                             weekCount = 52,
+                            colorPhaseContext = colorPhaseContext,
                         ),
                         selectedMonth = month,
                         monthCells = HabitGridLayout.buildMonthCalendar(
@@ -96,6 +99,7 @@ class HabitDetailViewModel @Inject constructor(
                             yearMonth = month,
                             today = today,
                             firstDayOfWeek = prefs.firstDayOfWeek,
+                            colorPhaseContext = colorPhaseContext,
                         ),
                         completionsByDay = byDay,
                         monthlyBars = AnalyticsCalculator.monthlyCompletionBars(habit, completions, today, monthCount = 6),
@@ -142,12 +146,6 @@ class HabitDetailViewModel @Inject constructor(
     fun setNumericValueForDate(habit: Habit, epochDay: Long, value: Double) {
         viewModelScope.launch {
             habitRepository.setNumericValue(habit, epochDay, value)
-        }
-    }
-
-    fun toggleFreeDayForDate(habit: Habit, epochDay: Long) {
-        viewModelScope.launch {
-            habitRepository.toggleFreeDay(habit, epochDay)
         }
     }
 
