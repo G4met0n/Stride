@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag name to build and release (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Determine release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests & lint
+        run: |
+          ./gradlew testDebugUnitTest lintDebug --no-daemon
+
+      - name: Configure signing & build R8 release APK
+        id: build
+        env:
+          KEYSTORE_B64: ${{ secrets.STRIDE_KEYSTORE_BASE64 }}
+          STRIDE_KEYSTORE_PASSWORD: ${{ secrets.STRIDE_KEYSTORE_PASSWORD }}
+          STRIDE_KEY_ALIAS: ${{ secrets.STRIDE_KEY_ALIAS }}
+          STRIDE_KEY_PASSWORD: ${{ secrets.STRIDE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STRIDE_KEYSTORE_PASSWORD" ] && [ -n "$STRIDE_KEY_ALIAS" ] && [ -n "$STRIDE_KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export STRIDE_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            echo "signing_mode=release" >> "$GITHUB_OUTPUT"
+            ./gradlew assembleRelease --no-daemon
+          else
+            echo "signing_mode=debug-signed" >> "$GITHUB_OUTPUT"
+            ./gradlew assembleRelease -Pstride.debugSignRelease=true --no-daemon
+          fi
+
+      - name: Verify APK signature & stage release assets
+        id: stage
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+
+          mkdir -p dist
+          APK_NAME="Stride-${TAG}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/$APK_NAME"
+          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          SIGNING_MODE: ${{ steps.build.outputs.signing_mode }}
+          APK_NAME: ${{ steps.stage.outputs.apk_name }}
+        run: |
+          CHECKSUMS="$(cat dist/SHA256SUMS.txt)"
+          APK_SIZE="$(du -h "dist/$APK_NAME" | cut -f1)"
+
+          if [ "$SIGNING_MODE" = "release" ]; then
+            SIGNING_NOTE="Signed with the release keystore (APK Signature Scheme v2 verified)."
+          else
+            SIGNING_NOTE="Signed with a **debug keystore** (APK Signature Scheme v2 verified) for direct sideloading and reproducible local builds."
+          fi
+
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          ## Stride ${TAG}
+
+          100% free, open-source (MIT), ad-free, offline-first Android habit tracker unifying HabitKit heatmaps, TickOff daily workflows, Ideal-Range color phases, and interactive Jetpack Glance home screen widgets.
+
+          ### Highlights
+          - **HabitKit Views:** 52-week single-pass Compose \`Canvas\` heatmaps (with drag-to-reorder, category filter chips, yesterday quick-toggle), Compact List View, and 3-column swipeable Month Comparison View.
+          - **TickOff Workflows:** Chronological Agenda (Morning / Afternoon / Evening / Anytime), ordered sub-checklists, Journey Journal (zero-permission Photo Picker + offline 320px WebP thumbnails), and global Timeline with automatic streak milestone cards.
+          - **Ideal-Range Target Mode & Color Phases:** Symmetric deviation tracking (both \`<\` and \`>\` worse than target, e.g., Sleep) with Automatic 5-phase colors and Advanced user-defined threshold stops.
+          - **Analytics, Habit Score & Share Cards:** Habit Detail backfill calendar, 2×2 stats, monthly bar chart, Habit Score (0–100, 10 levels, 21-day Smart Ramp-In), and themed PNG exports (Habit Heatmap, Habit Score, Year-in-Review Wrapped).
+          - **Reminders & Offline Backups:** Timezone/DST/reboot-safe reminders with auto-silence on completed & rest days, 7-day rolling local backups with atomic Room restore, and SAF JSON/ZIP export/import.
+          - **Interactive Home Screen Widgets (Jetpack Glance):** Small 2×2 Heatmap, Medium 4×2 Extended Heatmap, and Multi-Habit Interactive List (4×3 default, resizable to 2×3) with floating quick-log dialog, live Room Flow updates, per-widget theme overrides (System/Light/Dark/OLED), nightly midnight refresh, and App Icon Quick Actions.
+          - **Privacy:** Zero accounts, zero analytics, zero telemetry, zero \`INTERNET\` permission.
+
+          ### APK
+          | File | Package ID | Size |
+          | --- | --- | --- |
+          | \`${APK_NAME}\` | \`com.meatproxy.habittracker\` | ${APK_SIZE} (R8 minified) |
+
+          > **Signing Notice:** ${SIGNING_NOTE}
+
+          ### SHA-256 Checksum
+          \`\`\`
+          ${CHECKSUMS}
+          \`\`\`
+
+          ### Verification
+          - All JVM unit tests and \`lintDebug\` passed in GitHub Actions (0 lint errors).
+          - R8 minification, resource shrinking, \`lintVitalRelease\`, and \`apksigner verify\` passed.
+          EOF
+
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_FLAGS="--prerelease"
+          else
+            EXTRA_FLAGS="--latest"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "Stride $TAG" --notes-file "$RUNNER_TEMP/release-notes.md" $EXTRA_FLAGS
+          else
+            gh release create "$TAG" dist/* \
+              --title "Stride $TAG" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              $EXTRA_FLAGS
+          fi
