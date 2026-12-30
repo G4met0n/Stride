@@ -174,6 +174,7 @@ data class Habit(
     val timerEnabled: Boolean = false,
     val timerAutoLog: Boolean = false,
     val requireExactInput: Boolean = false,
+    val completeWhenValueLogged: Boolean = false,
     val syncChecklistWithCompletion: Boolean = false,
     val sortOrder: Int = 0,
     val isArchived: Boolean = false,
@@ -181,6 +182,38 @@ data class Habit(
     val updatedAtEpochMs: Long = 0L,
 ) {
     val startDate: LocalDate get() = LocalDate.ofEpochDay(startEpochDay)
+
+    /**
+     * True when this habit should be treated as "done for today" in daily lists & auto-collapse.
+     * When [requireExactInput] && [completeWhenValueLogged] are enabled on a measured habit,
+     * logging any daily value counts it done for today (so it can hide) without altering streak/heatmap accuracy.
+     */
+    fun isDoneForTodayList(
+        isFulfilled: Boolean,
+        isRelapse: Boolean,
+        hasLoggedCompletion: Boolean,
+    ): Boolean = when {
+        type.isNumeric && requireExactInput && completeWhenValueLogged -> hasLoggedCompletion && !isRelapse
+        type == HabitType.BOOLEAN -> isFulfilled && !isRelapse
+        type.isNumeric && targetMode == TargetMode.AT_MOST -> false
+        type == HabitType.QUIT -> false
+        else -> isFulfilled && !isRelapse
+    }
+
+    /**
+     * True when this habit should be hidden from multi-item home-screen widgets once done.
+     * Measured habits only hide when [requireExactInput] && [completeWhenValueLogged] is enabled
+     * and a value has been logged today.
+     */
+    fun shouldHideFromListWidget(
+        isFulfilled: Boolean,
+        isRelapse: Boolean,
+        hasLoggedCompletion: Boolean,
+    ): Boolean = when {
+        type == HabitType.BOOLEAN -> isFulfilled && !isRelapse
+        type.isNumeric -> requireExactInput && completeWhenValueLogged && hasLoggedCompletion && !isRelapse
+        else -> false
+    }
 
     fun isWeekdaySelected(dayOfWeek: DayOfWeek): Boolean {
         val bit = 1 shl (dayOfWeek.value - 1)

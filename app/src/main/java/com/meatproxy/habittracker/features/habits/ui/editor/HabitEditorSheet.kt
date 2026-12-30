@@ -167,6 +167,7 @@ fun HabitEditorSheet(
     val initialTimerEnabled = existingHabit?.timerEnabled ?: false
     val initialTimerAutoLog = existingHabit?.timerAutoLog ?: false
     val initialRequireExactInput = existingHabit?.requireExactInput ?: false
+    val initialCompleteWhenValueLogged = existingHabit?.completeWhenValueLogged ?: false
     val initialSyncChecklist = existingHabit?.syncChecklistWithCompletion ?: false
 
     var name by remember { mutableStateOf(initialName) }
@@ -194,6 +195,7 @@ fun HabitEditorSheet(
     var timerEnabled by remember { mutableStateOf(initialTimerEnabled) }
     var timerAutoLog by remember { mutableStateOf(initialTimerAutoLog) }
     var requireExactInput by remember { mutableStateOf(initialRequireExactInput) }
+    var completeWhenValueLogged by remember { mutableStateOf(initialCompleteWhenValueLogged) }
     var syncChecklistWithCompletion by remember { mutableStateOf(initialSyncChecklist) }
     var selectedCategoryIds by remember { mutableStateOf(existingCategoryIds) }
 
@@ -230,6 +232,7 @@ fun HabitEditorSheet(
         timerEnabled != initialTimerEnabled ||
         timerAutoLog != initialTimerAutoLog ||
         requireExactInput != initialRequireExactInput ||
+        completeWhenValueLogged != initialCompleteWhenValueLogged ||
         syncChecklistWithCompletion != initialSyncChecklist ||
         selectedCategoryIds != existingCategoryIds ||
         checklistItems != existingChecklistItems
@@ -318,6 +321,7 @@ fun HabitEditorSheet(
             timerEnabled = effectiveTimerEnabled,
             timerAutoLog = effectiveTimerAutoLog,
             requireExactInput = isNumericType && requireExactInput,
+            completeWhenValueLogged = isNumericType && requireExactInput && completeWhenValueLogged,
             syncChecklistWithCompletion = checklistItems.isNotEmpty() && type != HabitType.QUIT && syncChecklistWithCompletion,
             sortOrder = existingHabit?.sortOrder ?: 0,
             isArchived = existingHabit?.isArchived ?: false,
@@ -889,24 +893,55 @@ fun HabitEditorSheet(
                     color = strideColors.cardSurface,
                     border = BorderStroke(1.dp, strideColors.cardBorder),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Always ask for exact value", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Hides +1 / -1 steppers and opens direct number input (great for Sleep, Weight, or once-a-day values)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = strideColors.mutedText,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Always ask for exact value", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Hides +1 / -1 steppers and opens direct number input (great for Sleep, Weight, or once-a-day values)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = strideColors.mutedText,
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = requireExactInput,
+                                onCheckedChange = {
+                                    requireExactInput = it
+                                    if (!it) completeWhenValueLogged = false
+                                },
                             )
                         }
-                        androidx.compose.material3.Switch(
-                            checked = requireExactInput,
-                            onCheckedChange = { requireExactInput = it },
-                        )
+                        if (requireExactInput) {
+                            androidx.compose.material3.HorizontalDivider(color = strideColors.cardBorder)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Log as complete when daily value is set",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        text = "Marks this habit done for the day once any value is logged (hides in Today & widgets), even if under or over target",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = strideColors.mutedText,
+                                    )
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = completeWhenValueLogged,
+                                    onCheckedChange = { completeWhenValueLogged = it },
+                                )
+                            }
+                        }
                     }
                 }
             }

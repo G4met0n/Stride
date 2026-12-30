@@ -461,6 +461,19 @@ private fun MultiHabitWidgetContent(
             .background(bg)
             .padding(outerPad),
     ) {
+        val doneCount = habits.count {
+            (it.isCompletedToday ||
+                (it.habit.type.isNumeric && it.habit.requireExactInput && it.habit.completeWhenValueLogged && it.isTodayLogged)) &&
+                !it.isTodayRelapse
+        }
+        val visibleHabits = habits.filterNot {
+            it.habit.shouldHideFromListWidget(
+                isFulfilled = it.isCompletedToday,
+                isRelapse = it.isTodayRelapse,
+                hasLoggedCompletion = it.isTodayLogged,
+            )
+        }
+
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
@@ -477,7 +490,6 @@ private fun MultiHabitWidgetContent(
                 maxLines = 1,
                 modifier = GlanceModifier.defaultWeight(),
             )
-            val doneCount = habits.count { it.isCompletedToday && !it.isTodayRelapse }
             Text(
                 text = "$doneCount/${habits.size}",
                 style = TextStyle(color = textMuted, fontSize = 12.sp),
@@ -500,9 +512,22 @@ private fun MultiHabitWidgetContent(
                     maxLines = 1,
                 )
             }
+        } else if (visibleHabits.isEmpty()) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .clickable(actionStartActivity<MainActivity>()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isNarrow) "All done ✓" else "All done for today ✓",
+                    style = TextStyle(color = textMuted, fontSize = 12.sp),
+                    maxLines = 1,
+                )
+            }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(habits, itemId = { it.habit.id.hashCode().toLong() }) { item ->
+                items(visibleHabits, itemId = { it.habit.id.hashCode().toLong() }) { item ->
                     WidgetHabitRowCard(
                         context = context,
                         item = item,

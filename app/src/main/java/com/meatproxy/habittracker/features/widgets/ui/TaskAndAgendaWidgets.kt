@@ -191,6 +191,7 @@ private fun TodayTasksWidgetContent(
     }
     val outerPad = if (isNarrow) 10.dp else 12.dp
     val doneCount = tasks.count { it.isDone }
+    val visibleTasks = tasks.filter { !it.isDone }
 
     Column(
         modifier = GlanceModifier
@@ -251,9 +252,21 @@ private fun TodayTasksWidgetContent(
                     style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
                 )
             }
+        } else if (visibleTasks.isEmpty()) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .clickable(actionStartActivity(openTasksIntent)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isNarrow) "All done ✓" else "All done for today ✓",
+                    style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
+                )
+            }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
+                items(visibleTasks, itemId = { it.id.hashCode().toLong() }) { task ->
                     WidgetTaskRowCard(
                         context = context,
                         task = task,
@@ -313,7 +326,19 @@ private fun CombinedAgendaWidgetContent(
     }
     val outerPad = if (isNarrow) 10.dp else 12.dp
     val totalCount = habits.size + tasks.size
-    val doneCount = habits.count { it.isCompletedToday && !it.isTodayRelapse } + tasks.count { it.isDone }
+    val doneCount = habits.count {
+        (it.isCompletedToday ||
+            (it.habit.type.isNumeric && it.habit.requireExactInput && it.habit.completeWhenValueLogged && it.isTodayLogged)) &&
+            !it.isTodayRelapse
+    } + tasks.count { it.isDone }
+    val visibleHabits = habits.filterNot {
+        it.habit.shouldHideFromListWidget(
+            isFulfilled = it.isCompletedToday,
+            isRelapse = it.isTodayRelapse,
+            hasLoggedCompletion = it.isTodayLogged,
+        )
+    }
+    val visibleTasks = tasks.filter { !it.isDone }
 
     Column(
         modifier = GlanceModifier
@@ -370,10 +395,22 @@ private fun CombinedAgendaWidgetContent(
                     style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
                 )
             }
+        } else if (visibleHabits.isEmpty() && visibleTasks.isEmpty()) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .clickable(actionStartActivity(openTodayIntent)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isNarrow) "All done ✓" else "All done for today ✓",
+                    style = TextStyle(color = ColorProvider(Color(theme.textMuted)), fontSize = 12.sp),
+                )
+            }
         } else {
-            val showSectionLabels = habits.isNotEmpty() && tasks.isNotEmpty()
+            val showSectionLabels = visibleHabits.isNotEmpty() && visibleTasks.isNotEmpty()
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                if (habits.isNotEmpty()) {
+                if (visibleHabits.isNotEmpty()) {
                     if (showSectionLabels) {
                         item(itemId = -1L) {
                             Text(
@@ -387,7 +424,7 @@ private fun CombinedAgendaWidgetContent(
                             )
                         }
                     }
-                    items(habits, itemId = { ("h-" + it.habit.id).hashCode().toLong() }) { snap ->
+                    items(visibleHabits, itemId = { ("h-" + it.habit.id).hashCode().toLong() }) { snap ->
                         WidgetHabitRowCard(
                             context = context,
                             item = snap,
@@ -399,7 +436,7 @@ private fun CombinedAgendaWidgetContent(
                     }
                 }
 
-                if (tasks.isNotEmpty()) {
+                if (visibleTasks.isNotEmpty()) {
                     if (showSectionLabels) {
                         item(itemId = -2L) {
                             Text(
@@ -413,7 +450,7 @@ private fun CombinedAgendaWidgetContent(
                             )
                         }
                     }
-                    items(tasks, itemId = { ("t-" + it.id).hashCode().toLong() }) { task ->
+                    items(visibleTasks, itemId = { ("t-" + it.id).hashCode().toLong() }) { task ->
                         WidgetTaskRowCard(
                             context = context,
                             task = task,

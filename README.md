@@ -10,7 +10,7 @@ Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytic
 
 Grab the latest installable APK from **[GitHub Releases](https://github.com/G4met0n/Stride/releases/latest)**:
 
-- **`Stride-v2.3.1.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
+- **`Stride-v2.4.0.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
 - **`SHA256SUMS.txt`** — Checksum for verifying download integrity:
   ```bash
   sha256sum -c SHA256SUMS.txt
@@ -20,12 +20,13 @@ Grab the latest installable APK from **[GitHub Releases](https://github.com/G4me
 
 ---
 
-## What's New in v2.3.1
+## What's New in v2.4.0
 
-- **Pre-Release Channel Toggle (Stable Only by Default):** The built-in updater strictly ignores GitHub pre-releases by default. Toggle **Settings → App Updates → Include pre-releases** to opt into beta/unstable releases (badged as `Pre-release`).
+- **Log as Complete When Daily Value Is Set:** Under **Always ask for exact value** in the Habit Editor, toggle **"Log as complete when daily value is set"** so once-a-day measured habits (e.g., Sleep, Weight) are marked done for the day and hide in **Today** & **Home Screen Widgets** as soon as any value is logged—without distorting streak, consistency, or heatmap target evaluation.
+- **Hide Completed Items on Home Screen Widgets:** **Today's Habits**, **Today's Tasks**, and **Combined Agenda** widgets now hide completed tasks and completed habits (Yes/No habits once checked off, and exact-input measured habits with **"Log as complete when daily value is set"** once logged), while keeping standard measured habits visible for ongoing daily increments and keeping header `done/total` counts accurate.
 
-### Included from v2.3.0
-- **In-App Updater (Manual & Opt-In Automatic):** Check for updates inside **Settings → App Updates**, view release notes, download the signed APK with live progress, verify its **SHA-256 checksum** against `SHA256SUMS.txt`, and launch Android's in-place installer in one tap. Automatic daily background checks are **OFF by default** and indicate new releases via a **Settings gear badge only** (no notifications).
+### Included from v2.3.x
+- **In-App Updater & Pre-Release Channel Toggle:** Check for updates inside **Settings → App Updates**, view release notes, download the signed APK with live progress, verify its **SHA-256 checksum** against `SHA256SUMS.txt`, and launch Android's in-place installer in one tap. Strictly ignores GitHub pre-releases by default (opt in via **Include pre-releases**); automatic daily checks are **OFF by default** and indicate new releases via a **Settings gear badge only**.
 
 ### Included from v2.2.x
 - **Fixed Multi-Habit / Tasks / Combined Agenda Widget Reset Bug:** Removed the single-habit "Select Habit" picker from multi-item widgets (kept strictly for 1-habit Small & Medium widgets), bound widget updates directly to each widget's manifest `BroadcastReceiver` via `AppWidgetManager`, and added R8/ProGuard keep rules for all Glance `GlanceAppWidget` and `ActionCallback` classes so multi-item widgets never turn into a single-habit widget after reloads or updates.
@@ -77,7 +78,7 @@ Grab the latest installable APK from **[GitHub Releases](https://github.com/G4me
 
 - **Language & UI:** Kotlin 2.1, Jetpack Compose, Material 3, custom `Canvas` heatmaps & charts
 - **State & DI:** ViewModel + `StateFlow`, Hilt (KSP)
-- **Persistence:** Room (SQLite, exported schemas v1–v6, non-destructive migrations), Jetpack DataStore
+- **Persistence:** Room (SQLite, exported schemas v1–v7, non-destructive migrations), Jetpack DataStore
 - **Background & Widgets:** Jetpack Glance (`glance-appwidget`), `AlarmManager`, `WorkManager` (`HiltWorker`), Foreground Focus Timer Service
 - **Security & Media:** AndroidX Biometric, salted SHA-256 PIN store, Android Photo Picker, Coil 3, `kotlinx.serialization`, `java.util.zip`
 

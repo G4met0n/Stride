@@ -65,6 +65,8 @@ data class HabitEntity(
     val timerAutoLog: Boolean = false,
     @ColumnInfo(name = "require_exact_input", defaultValue = "0")
     val requireExactInput: Boolean = false,
+    @ColumnInfo(name = "complete_when_value_logged", defaultValue = "0")
+    val completeWhenValueLogged: Boolean = false,
     @ColumnInfo(name = "sync_checklist_with_completion", defaultValue = "0")
     val syncChecklistWithCompletion: Boolean = false,
     @ColumnInfo(name = "sort_order")

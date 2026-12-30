@@ -57,6 +57,7 @@ data class WidgetHabitSnapshot(
     val todayValue: Double,
     val isCompletedToday: Boolean,
     val isTodayRelapse: Boolean,
+    val isTodayLogged: Boolean = false,
     val heatmapWeeks: List<List<HeatmapCell>>,
 )
 
@@ -279,6 +280,7 @@ object WidgetDataLoader {
                 todayValue = todayComp?.value ?: 0.0,
                 isCompletedToday = ScheduleEngine.isDayFulfilled(habit, currentToday, todayComp),
                 isTodayRelapse = todayComp?.status == CompletionStatus.RELAPSE,
+                isTodayLogged = todayComp != null && todayComp.status != CompletionStatus.SKIPPED_FREE_DAY,
                 heatmapWeeks = HabitGridLayout.buildHeatmapWeeks(
                     habit = habit,
                     completionsByDay = byDay,
@@ -320,6 +322,7 @@ object WidgetDataLoader {
                     todayValue = todayComp?.value ?: 0.0,
                     isCompletedToday = ScheduleEngine.isDayFulfilled(habit, currentToday, todayComp),
                     isTodayRelapse = todayComp?.status == CompletionStatus.RELAPSE,
+                    isTodayLogged = todayComp != null && todayComp.status != CompletionStatus.SKIPPED_FREE_DAY,
                     heatmapWeeks = emptyList(),
                 )
             }

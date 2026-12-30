@@ -452,7 +452,10 @@ private fun TodayHabitCard(
     val strideColors = StrideThemeTokens.colors
     val spacing = StrideThemeTokens.spacing
     val accent = HabitColorPalette.fromKey(item.habit.colorKey)
-    val isDone = item.isCompleted && !item.isRelapse
+    val isExactDoneOnLog = item.habit.type.isNumeric &&
+        item.habit.requireExactInput &&
+        item.habit.completeWhenValueLogged
+    val isDone = ((isExactDoneOnLog && item.hasLoggedCompletion) || item.isCompleted) && !item.isRelapse
 
     SwipeActionRow(
         onSwipeRight = onToggle,
@@ -495,7 +498,8 @@ private fun TodayHabitCard(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val isActiveAtMost = item.habit.type.isNumeric &&
-                                item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+                                item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST &&
+                                !isExactDoneOnLog
                             Text(
                                 text = item.habit.name,
                                 style = MaterialTheme.typography.titleMedium,

@@ -131,13 +131,26 @@ class TodayViewModel @Inject constructor(
             }
 
             val scheduledHabits = habitItems.filter { !it.isFreeDay }
-            val habitsDone = scheduledHabits.count { it.isCompleted && !it.isRelapse }
+            val habitsDone = scheduledHabits.count { item ->
+                val doneByExactValue = item.habit.type.isNumeric &&
+                    item.habit.requireExactInput &&
+                    item.habit.completeWhenValueLogged &&
+                    item.hasLoggedCompletion
+                (item.isCompleted || doneByExactValue) && !item.isRelapse
+            }
 
             val shouldCollapse: (AgendaItemUi) -> Boolean = { item ->
-                val isActiveAtMostToday = effectiveDate == currentToday &&
-                    item.habit.type.isNumeric &&
-                    item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
-                item.isCompleted && !item.isRelapse && !isActiveAtMostToday
+                val isExactCompleteOnLog = item.habit.type.isNumeric &&
+                    item.habit.requireExactInput &&
+                    item.habit.completeWhenValueLogged
+                if (isExactCompleteOnLog) {
+                    item.hasLoggedCompletion && !item.isRelapse
+                } else {
+                    val isActiveAtMostToday = effectiveDate == currentToday &&
+                        item.habit.type.isNumeric &&
+                        item.habit.targetMode == com.meatproxy.habittracker.core.domain.model.TargetMode.AT_MOST
+                    item.isCompleted && !item.isRelapse && !isActiveAtMostToday
+                }
             }
             val openHabits = if (prefs.autoCollapseCompleted) habitItems.filterNot(shouldCollapse) else habitItems
             val doneHabits = if (prefs.autoCollapseCompleted) habitItems.filter(shouldCollapse) else emptyList()
