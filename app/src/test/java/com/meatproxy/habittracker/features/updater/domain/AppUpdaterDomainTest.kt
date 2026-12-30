@@ -92,4 +92,50 @@ class AppUpdaterDomainTest {
         val httpJson = validJson.replace("https://github.com", "http://github.com")
         assertThat(ReleaseParser.parseLatestRelease(httpJson).isFailure).isTrue()
     }
+
+    @Test
+    fun `parseLatestFromList ignores pre-releases by default and selects them when enabled`() {
+        val listJson = """
+            [
+              {
+                "tag_name": "v2.4.0-beta.10",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  { "name": "Stride-v2.4.0-beta.10.apk", "size": 3600000, "browser_download_url": "https://github.com/G4met0n/Stride/releases/download/v2.4.0-beta.10/Stride-v2.4.0-beta.10.apk" }
+                ]
+              },
+              {
+                "tag_name": "v2.4.0-beta.2",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  { "name": "Stride-v2.4.0-beta.2.apk", "size": 3600000, "browser_download_url": "https://github.com/G4met0n/Stride/releases/download/v2.4.0-beta.2/Stride-v2.4.0-beta.2.apk" }
+                ]
+              },
+              {
+                "tag_name": "v2.3.1",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Stride-v2.3.1.apk", "size": 3500000, "browser_download_url": "https://github.com/G4met0n/Stride/releases/download/v2.3.1/Stride-v2.3.1.apk" }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        // Default: stable only -> picks v2.3.1 and ignores both betas
+        val stableOnly = ReleaseParser.parseLatestFromList(listJson, includePreReleases = false).getOrThrow()
+        assertThat(stableOnly.versionName).isEqualTo("2.3.1")
+        assertThat(stableOnly.isPreRelease).isFalse()
+
+        // Opt-in: includes pre-releases -> picks v2.4.0-beta.10 over v2.4.0-beta.2 and v2.3.1
+        val withPre = ReleaseParser.parseLatestFromList(listJson, includePreReleases = true).getOrThrow()
+        assertThat(withPre.versionName).isEqualTo("2.4.0-beta.10")
+        assertThat(withPre.isPreRelease).isTrue()
+
+        // Numeric pre-release comparison: beta.10 > beta.2
+        assertThat(SemanticVersion.isNewer("v2.4.0-beta.10", "2.4.0-beta.2")).isTrue()
+        assertThat(SemanticVersion.isNewer("v2.4.0-beta.2", "2.4.0-beta.10")).isFalse()
+    }
 }

@@ -24,8 +24,26 @@ data class SemanticVersion(
             thisPre == null && otherPre == null -> 0
             thisPre == null -> 1
             otherPre == null -> -1
-            else -> thisPre.compareTo(otherPre, ignoreCase = true)
+            else -> comparePreRelease(thisPre, otherPre)
         }
+    }
+
+    private fun comparePreRelease(a: String, b: String): Int {
+        val partsA = a.split('.')
+        val partsB = b.split('.')
+        val len = maxOf(partsA.size, partsB.size)
+        for (i in 0 until len) {
+            val segA = partsA.getOrNull(i) ?: return -1
+            val segB = partsB.getOrNull(i) ?: return 1
+            val numA = segA.toIntOrNull()
+            val numB = segB.toIntOrNull()
+            val cmp = when {
+                numA != null && numB != null -> numA.compareTo(numB)
+                else -> segA.compareTo(segB, ignoreCase = true)
+            }
+            if (cmp != 0) return cmp
+        }
+        return 0
     }
 
     companion object {

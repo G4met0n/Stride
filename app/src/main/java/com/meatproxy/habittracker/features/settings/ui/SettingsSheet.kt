@@ -744,11 +744,13 @@ fun SettingsSheet(
             AppUpdatesSection(
                 currentVersionName = settingsViewModel.currentVersionName,
                 autoCheckEnabled = preferences.autoUpdateCheckEnabled,
+                includePreReleases = preferences.includePreReleases,
                 lastCheckedEpochMs = preferences.lastUpdateCheckEpochMs,
                 cachedAvailableVersion = preferences.availableUpdateVersion,
                 skippedVersion = preferences.skippedUpdateVersion,
                 updateState = updateState,
                 onAutoCheckChange = settingsViewModel::setAutoUpdateCheckEnabled,
+                onIncludePreReleasesChange = settingsViewModel::setIncludePreReleases,
                 onCheckNow = settingsViewModel::checkForUpdates,
                 onDownloadUpdate = settingsViewModel::downloadAndVerifyUpdate,
                 onCancelDownload = settingsViewModel::cancelUpdateDownload,
@@ -1047,11 +1049,13 @@ private fun ToggleRow(
 private fun AppUpdatesSection(
     currentVersionName: String,
     autoCheckEnabled: Boolean,
+    includePreReleases: Boolean,
     lastCheckedEpochMs: Long,
     cachedAvailableVersion: String?,
     skippedVersion: String?,
     updateState: com.meatproxy.habittracker.features.updater.domain.UpdateUiState,
     onAutoCheckChange: (Boolean) -> Unit,
+    onIncludePreReleasesChange: (Boolean) -> Unit,
     onCheckNow: () -> Unit,
     onDownloadUpdate: (com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo) -> Unit,
     onCancelDownload: () -> Unit,
@@ -1071,7 +1075,12 @@ private fun AppUpdatesSection(
             "Last checked ${dt.format(dateFormatter)}"
         }
     }
+    val parsedCached = cachedAvailableVersion?.let {
+        com.meatproxy.habittracker.features.updater.domain.SemanticVersion.parse(it)
+    }
     val hasCachedBadge = cachedAvailableVersion != null &&
+        parsedCached != null &&
+        (includePreReleases || parsedCached.preRelease == null) &&
         cachedAvailableVersion != skippedVersion &&
         com.meatproxy.habittracker.features.updater.domain.SemanticVersion.isNewer(
             cachedAvailableVersion,
@@ -1113,6 +1122,13 @@ private fun AppUpdatesSection(
             subtitle = "Quietly check GitHub Releases daily (shows Settings badge only)",
             checked = autoCheckEnabled,
             onCheckedChange = onAutoCheckChange,
+        )
+
+        ToggleRow(
+            title = "Include pre-releases",
+            subtitle = "Allow beta / unstable GitHub pre-release versions",
+            checked = includePreReleases,
+            onCheckedChange = onIncludePreReleasesChange,
         )
 
         when (updateState) {
@@ -1195,12 +1211,31 @@ private fun AppUpdatesSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "Update Available · v${info.versionName}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Update Available · v${info.versionName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (info.isPreRelease) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                    ) {
+                                        Text(
+                                            text = "Pre-release",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD97706),
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             if (sizeMb.isNotEmpty()) {
                                 Text(sizeMb, style = MaterialTheme.typography.labelSmall, color = strideColors.mutedText)
                             }

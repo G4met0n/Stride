@@ -40,6 +40,7 @@ data class UserPreferences(
     val colorPhasePreset: ColorPhasePreset = ColorPhasePreset.CLASSIC_RED_GREEN,
     val applyColorPhaseToAtLeast: Boolean = false,
     val autoUpdateCheckEnabled: Boolean = false,
+    val includePreReleases: Boolean = false,
     val lastUpdateCheckEpochMs: Long = 0L,
     val availableUpdateVersion: String? = null,
     val skippedUpdateVersion: String? = null,
@@ -68,6 +69,7 @@ class UserPreferencesRepository @Inject constructor(
         val COLOR_PHASE_PRESET = stringPreferencesKey("color_phase_preset")
         val APPLY_COLOR_PHASE_TO_AT_LEAST = booleanPreferencesKey("apply_color_phase_to_at_least")
         val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val INCLUDE_PRE_RELEASES = booleanPreferencesKey("include_pre_releases")
         val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
         val AVAILABLE_UPDATE_VERSION = stringPreferencesKey("available_update_version")
         val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
@@ -119,6 +121,7 @@ class UserPreferencesRepository @Inject constructor(
                 ?: ColorPhasePreset.CLASSIC_RED_GREEN,
             applyColorPhaseToAtLeast = prefs[Keys.APPLY_COLOR_PHASE_TO_AT_LEAST] ?: false,
             autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: false,
+            includePreReleases = prefs[Keys.INCLUDE_PRE_RELEASES] ?: false,
             lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
             availableUpdateVersion = prefs[Keys.AVAILABLE_UPDATE_VERSION]?.takeIf { it.isNotBlank() },
             skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION]?.takeIf { it.isNotBlank() },
@@ -200,6 +203,20 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
         context.userPrefsDataStore.edit { it[Keys.AUTO_UPDATE_CHECK_ENABLED] = enabled }
+    }
+
+    suspend fun setIncludePreReleases(enabled: Boolean) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.INCLUDE_PRE_RELEASES] = enabled
+            if (!enabled) {
+                val avail = prefs[Keys.AVAILABLE_UPDATE_VERSION]
+                val isCachedPre = avail != null &&
+                    com.meatproxy.habittracker.features.updater.domain.SemanticVersion.parse(avail)?.preRelease != null
+                if (isCachedPre) {
+                    prefs.remove(Keys.AVAILABLE_UPDATE_VERSION)
+                }
+            }
+        }
     }
 
     suspend fun recordUpdateCheckResult(checkedAtEpochMs: Long, availableVersion: String?) {

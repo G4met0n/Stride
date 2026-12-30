@@ -34,6 +34,7 @@ data class AppUpdateInfo(
     val checksumDownloadUrl: String?,
     val publishedAtIso: String,
     val htmlUrl: String,
+    val isPreRelease: Boolean = false,
 )
 
 sealed interface UpdateUiState {
@@ -53,18 +54,47 @@ sealed interface UpdateUiState {
 }
 
 /**
- * Pure-Kotlin parser mapping GitHub's `/releases/latest` JSON payload into [AppUpdateInfo].
+ * Pure-Kotlin parser mapping GitHub's `/releases/latest` or `/releases` JSON payloads into [AppUpdateInfo].
  */
 object ReleaseParser {
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * Parses a single `/releases/latest` JSON object. Always rejects drafts and pre-releases.
+     */
     fun parseLatestRelease(rawJson: String): Result<AppUpdateInfo> = runCatching {
         val dto = json.decodeFromString<GitHubReleaseDto>(rawJson)
-        require(!dto.draft) { "Latest release is a draft." }
-        require(!dto.prerelease) { "Latest release is a pre-release." }
+        toAppUpdateInfo(dto, allowPreRelease = false)
+    }
 
+    /**
+     * Parses a `/releases` JSON array and selects the highest semantic version.
+     * When [includePreReleases] is false, pre-releases are strictly ignored.
+     */
+    fun parseLatestFromList(rawJson: String, includePreReleases: Boolean): Result<AppUpdateInfo> = runCatching {
+        val list = json.decodeFromString<List<GitHubReleaseDto>>(rawJson)
+        val candidates = list.mapNotNull { dto ->
+            runCatching { toAppUpdateInfo(dto, allowPreRelease = includePreReleases) }.getOrNull()
+        }
+        candidates.maxWithOrNull(
+            compareBy { info -> SemanticVersion.parse(info.versionName) ?: SemanticVersion(0, 0, 0) },
+        ) ?: error(
+            if (includePreReleases) {
+                "No installable releases found on GitHub."
+            } else {
+                "No stable releases found on GitHub."
+            },
+        )
+    }
+
+    private fun toAppUpdateInfo(dto: GitHubReleaseDto, allowPreRelease: Boolean): AppUpdateInfo {
+        require(!dto.draft) { "Release ${dto.tagName} is a draft." }
         val parsedVersion = SemanticVersion.parse(dto.tagName)
             ?: error("Invalid release tag: ${dto.tagName}")
+        val isPre = dto.prerelease || !parsedVersion.preRelease.isNullOrBlank()
+        if (!allowPreRelease) {
+            require(!isPre) { "Release ${dto.tagName} is a pre-release." }
+        }
 
         val apkAsset = dto.assets.firstOrNull { asset ->
             asset.name.startsWith("Stride-", ignoreCase = true) &&
@@ -80,7 +110,7 @@ object ReleaseParser {
                 asset.browserDownloadUrl.startsWith("https://")
         }
 
-        AppUpdateInfo(
+        return AppUpdateInfo(
             versionName = parsedVersion.normalized,
             tagName = dto.tagName.trim(),
             releaseNotes = dto.body.trim(),
@@ -90,6 +120,7 @@ object ReleaseParser {
             checksumDownloadUrl = checksumAsset?.browserDownloadUrl,
             publishedAtIso = dto.publishedAt,
             htmlUrl = dto.htmlUrl,
+            isPreRelease = isPre,
         )
     }
 }

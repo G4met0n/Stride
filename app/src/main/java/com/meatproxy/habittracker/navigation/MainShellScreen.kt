@@ -167,7 +167,13 @@ fun MainShellScreen(
                             }
                             IconButton(onClick = { showSettings = true }) {
                                 val availableVer = uiState.preferences.availableUpdateVersion
+                                val parsedAvail = availableVer?.let {
+                                    com.meatproxy.habittracker.features.updater.domain.SemanticVersion.parse(it)
+                                }
+                                val allowedByChannel = parsedAvail != null &&
+                                    (uiState.preferences.includePreReleases || parsedAvail.preRelease == null)
                                 val showUpdateBadge = availableVer != null &&
+                                    allowedByChannel &&
                                     availableVer != uiState.preferences.skippedUpdateVersion &&
                                     com.meatproxy.habittracker.features.updater.domain.SemanticVersion.isNewer(
                                         availableVer,

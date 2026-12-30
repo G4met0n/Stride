@@ -10,7 +10,7 @@ Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytic
 
 Grab the latest installable APK from **[GitHub Releases](https://github.com/G4met0n/Stride/releases/latest)**:
 
-- **`Stride-v2.3.0.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
+- **`Stride-v2.3.1.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
 - **`SHA256SUMS.txt`** — Checksum for verifying download integrity:
   ```bash
   sha256sum -c SHA256SUMS.txt
@@ -20,8 +20,11 @@ Grab the latest installable APK from **[GitHub Releases](https://github.com/G4me
 
 ---
 
-## What's New in v2.3.0
+## What's New in v2.3.1
 
+- **Pre-Release Channel Toggle (Stable Only by Default):** The built-in updater strictly ignores GitHub pre-releases by default. Toggle **Settings → App Updates → Include pre-releases** to opt into beta/unstable releases (badged as `Pre-release`).
+
+### Included from v2.3.0
 - **In-App Updater (Manual & Opt-In Automatic):** Check for updates inside **Settings → App Updates**, view release notes, download the signed APK with live progress, verify its **SHA-256 checksum** against `SHA256SUMS.txt`, and launch Android's in-place installer in one tap. Automatic daily background checks are **OFF by default** and indicate new releases via a **Settings gear badge only** (no notifications).
 
 ### Included from v2.2.x

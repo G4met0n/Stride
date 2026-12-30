@@ -207,6 +207,20 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setIncludePreReleases(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setIncludePreReleases(enabled)
+            if (!enabled) {
+                val current = _updateState.value
+                val showingPreRelease = (current is UpdateUiState.UpdateAvailable && current.info.isPreRelease) ||
+                    (current is UpdateUiState.ReadyToInstall && current.info.isPreRelease)
+                if (showingPreRelease) {
+                    _updateState.value = UpdateUiState.Idle
+                }
+            }
+        }
+    }
+
     fun checkForUpdates() {
         if (_updateState.value is UpdateUiState.Checking ||
             _updateState.value is UpdateUiState.Downloading ||

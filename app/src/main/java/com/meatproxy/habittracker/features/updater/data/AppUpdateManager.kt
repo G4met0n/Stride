@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -42,30 +43,40 @@ class AppUpdateManager @Inject constructor(
     fun currentVersionName(): String = BuildConfig.VERSION_NAME
 
     /**
-     * Queries GitHub's `/releases/latest` endpoint and compares it against [BuildConfig.VERSION_NAME].
+     * Queries GitHub Releases and compares against [BuildConfig.VERSION_NAME].
+     * By default (`includePreReleases == false`), only stable releases from `/releases/latest`
+     * are considered and pre-releases are strictly rejected.
      */
-    suspend fun checkForUpdate(): Result<UpdateCheckOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            val rawJson = fetchTextHttps(LATEST_RELEASE_URL)
-            val release = ReleaseParser.parseLatestRelease(rawJson).getOrThrow()
-            val nowMs = dateProvider.nowEpochMs()
-            val isNewer = SemanticVersion.isNewer(release.versionName, currentVersionName())
+    suspend fun checkForUpdate(includePreReleasesOverride: Boolean? = null): Result<UpdateCheckOutcome> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val includePreReleases = includePreReleasesOverride
+                    ?: preferencesRepository.preferences.first().includePreReleases
+                val release = if (includePreReleases) {
+                    val rawJson = fetchTextHttps(RELEASES_LIST_URL)
+                    ReleaseParser.parseLatestFromList(rawJson, includePreReleases = true).getOrThrow()
+                } else {
+                    val rawJson = fetchTextHttps(LATEST_RELEASE_URL)
+                    ReleaseParser.parseLatestRelease(rawJson).getOrThrow()
+                }
+                val nowMs = dateProvider.nowEpochMs()
+                val isNewer = SemanticVersion.isNewer(release.versionName, currentVersionName())
 
-            if (isNewer) {
-                preferencesRepository.recordUpdateCheckResult(
-                    checkedAtEpochMs = nowMs,
-                    availableVersion = release.versionName,
-                )
-                UpdateCheckOutcome.Available(release)
-            } else {
-                preferencesRepository.recordUpdateCheckResult(
-                    checkedAtEpochMs = nowMs,
-                    availableVersion = null,
-                )
-                UpdateCheckOutcome.UpToDate
+                if (isNewer) {
+                    preferencesRepository.recordUpdateCheckResult(
+                        checkedAtEpochMs = nowMs,
+                        availableVersion = release.versionName,
+                    )
+                    UpdateCheckOutcome.Available(release)
+                } else {
+                    preferencesRepository.recordUpdateCheckResult(
+                        checkedAtEpochMs = nowMs,
+                        availableVersion = null,
+                    )
+                    UpdateCheckOutcome.UpToDate
+                }
             }
         }
-    }
 
     /**
      * Downloads [info]'s APK into `cacheDir/updates/`, verifies its SHA-256 digest against
@@ -213,6 +224,7 @@ class AppUpdateManager @Inject constructor(
 
     companion object {
         const val LATEST_RELEASE_URL = "https://api.github.com/repos/G4met0n/Stride/releases/latest"
+        const val RELEASES_LIST_URL = "https://api.github.com/repos/G4met0n/Stride/releases?per_page=15"
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 20_000
         private const val MAX_REDIRECTS = 5
