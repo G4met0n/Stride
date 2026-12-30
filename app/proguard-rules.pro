@@ -30,6 +30,7 @@
     public static ** valueOf(java.lang.String);
 }
 
-# Keep Jetpack Glance ActionCallback and Hilt EntryPoint invoked reflectively / via Dagger
--keep class com.meatproxy.habittracker.features.widgets.action.ToggleHabitWidgetAction { *; }
+# Keep Jetpack Glance widgets, ActionCallbacks, and Hilt EntryPoint invoked reflectively / persisted by class name
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { *; }
 -keep interface com.meatproxy.habittracker.features.widgets.data.WidgetEntryPoint { *; }

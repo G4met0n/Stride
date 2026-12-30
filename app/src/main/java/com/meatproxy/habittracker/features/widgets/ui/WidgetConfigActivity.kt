@@ -73,25 +73,47 @@ class WidgetConfigActivity : ComponentActivity() {
             return
         }
 
+        val providerClassName = AppWidgetManager.getInstance(this)
+            .getAppWidgetInfo(appWidgetId)
+            ?.provider
+            ?.className
+        val isSingleHabitWidget = providerClassName == SmallHabitWidgetReceiver::class.java.name ||
+            providerClassName == MediumHabitWidgetReceiver::class.java.name
+        val screenTitle = when (providerClassName) {
+            SmallHabitWidgetReceiver::class.java.name,
+            MediumHabitWidgetReceiver::class.java.name,
+            -> "Configure Habit Widget"
+            MultiHabitWidgetReceiver::class.java.name -> "Configure Today's Habits"
+            TodayTasksWidgetReceiver::class.java.name -> "Configure Today's Tasks"
+            CombinedAgendaWidgetReceiver::class.java.name -> "Configure Combined Agenda"
+            else -> "Configure Widget"
+        }
+
         val initialConfig = WidgetConfigStore.load(this, appWidgetId)
 
         setContent {
             var habits by remember { mutableStateOf<List<Habit>>(emptyList()) }
-            var selectedHabitId by remember { mutableStateOf(initialConfig.habitId) }
+            var selectedHabitId by remember {
+                mutableStateOf(if (isSingleHabitWidget) initialConfig.habitId else null)
+            }
             var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
             var showDescription by remember { mutableStateOf(initialConfig.showDescription) }
             var showIndicator by remember { mutableStateOf(initialConfig.showCompletionIndicator) }
             val scope = rememberCoroutineScope()
 
-            LaunchedEffect(Unit) {
-                habits = habitRepository.observeActiveHabits().first()
-                if (selectedHabitId == null) {
-                    selectedHabitId = habits.firstOrNull()?.id
+            LaunchedEffect(isSingleHabitWidget) {
+                if (isSingleHabitWidget) {
+                    habits = habitRepository.observeActiveHabits().first()
+                    if (selectedHabitId == null) {
+                        selectedHabitId = habits.firstOrNull()?.id
+                    }
                 }
             }
 
             StrideTheme(themeMode = themeMode) {
                 WidgetConfigContent(
+                    title = screenTitle,
+                    showHabitPicker = isSingleHabitWidget,
                     habits = habits,
                     selectedHabitId = selectedHabitId,
                     themeMode = themeMode,
@@ -106,7 +128,7 @@ class WidgetConfigActivity : ComponentActivity() {
                             context = this@WidgetConfigActivity,
                             appWidgetId = appWidgetId,
                             config = WidgetConfig(
-                                habitId = selectedHabitId,
+                                habitId = if (isSingleHabitWidget) selectedHabitId else null,
                                 themeMode = themeMode,
                                 showDescription = showDescription,
                                 showCompletionIndicator = showIndicator,
@@ -128,6 +150,8 @@ class WidgetConfigActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WidgetConfigContent(
+    title: String,
+    showHabitPicker: Boolean,
     habits: List<Habit>,
     selectedHabitId: String?,
     themeMode: ThemeMode,
@@ -143,7 +167,7 @@ private fun WidgetConfigContent(
     var expandThemes by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Configure Widget") }) },
+        topBar = { TopAppBar(title = { Text(title) }) },
         bottomBar = {
             androidx.compose.material3.Surface(
                 tonalElevation = 3.dp,
@@ -169,7 +193,7 @@ private fun WidgetConfigContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            if (habits.isNotEmpty()) {
+            if (showHabitPicker && habits.isNotEmpty()) {
                 val orderedHabits = remember(habits, selectedHabitId) {
                     habits.sortedByDescending { it.id == selectedHabitId }
                 }
