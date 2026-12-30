@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-22.04
+    runs-on: macos-latest
     timeout-minutes: 30
 
     steps:
@@ -90,7 +90,7 @@ jobs:
           mkdir -p dist
           APK_NAME="Stride-${TAG}.apk"
           cp app/build/outputs/apk/release/app-release.apk "dist/$APK_NAME"
-          (cd dist && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+          (cd dist && (command -v sha256sum >/dev/null 2>&1 && sha256sum "$APK_NAME" || shasum -a 256 "$APK_NAME") > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
