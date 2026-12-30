@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.meatproxy.habittracker.core.designsystem.theme.ThemeMode
@@ -38,6 +39,10 @@ data class UserPreferences(
     val agendaTimePresets: AgendaTimePresets = AgendaTimePresets(),
     val colorPhasePreset: ColorPhasePreset = ColorPhasePreset.CLASSIC_RED_GREEN,
     val applyColorPhaseToAtLeast: Boolean = false,
+    val autoUpdateCheckEnabled: Boolean = false,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val availableUpdateVersion: String? = null,
+    val skippedUpdateVersion: String? = null,
 )
 
 @Singleton
@@ -62,6 +67,10 @@ class UserPreferencesRepository @Inject constructor(
         val AGENDA_NIGHT_MINUTES = intPreferencesKey("agenda_night_minutes")
         val COLOR_PHASE_PRESET = stringPreferencesKey("color_phase_preset")
         val APPLY_COLOR_PHASE_TO_AT_LEAST = booleanPreferencesKey("apply_color_phase_to_at_least")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val AVAILABLE_UPDATE_VERSION = stringPreferencesKey("available_update_version")
+        val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
     }
 
     private val syncPrefs = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
@@ -109,6 +118,10 @@ class UserPreferencesRepository @Inject constructor(
                 ?.let { runCatching { ColorPhasePreset.valueOf(it) }.getOrNull() }
                 ?: ColorPhasePreset.CLASSIC_RED_GREEN,
             applyColorPhaseToAtLeast = prefs[Keys.APPLY_COLOR_PHASE_TO_AT_LEAST] ?: false,
+            autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: false,
+            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+            availableUpdateVersion = prefs[Keys.AVAILABLE_UPDATE_VERSION]?.takeIf { it.isNotBlank() },
+            skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -183,6 +196,31 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setApplyColorPhaseToAtLeast(enabled: Boolean) {
         context.userPrefsDataStore.edit { it[Keys.APPLY_COLOR_PHASE_TO_AT_LEAST] = enabled }
         com.meatproxy.habittracker.features.widgets.action.WidgetUpdateHelper.refreshAllWidgets(context)
+    }
+
+    suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { it[Keys.AUTO_UPDATE_CHECK_ENABLED] = enabled }
+    }
+
+    suspend fun recordUpdateCheckResult(checkedAtEpochMs: Long, availableVersion: String?) {
+        context.userPrefsDataStore.edit {
+            it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = checkedAtEpochMs
+            if (availableVersion.isNullOrBlank()) {
+                it.remove(Keys.AVAILABLE_UPDATE_VERSION)
+            } else {
+                it[Keys.AVAILABLE_UPDATE_VERSION] = availableVersion
+            }
+        }
+    }
+
+    suspend fun setSkippedUpdateVersion(version: String?) {
+        context.userPrefsDataStore.edit {
+            if (version.isNullOrBlank()) {
+                it.remove(Keys.SKIPPED_UPDATE_VERSION)
+            } else {
+                it[Keys.SKIPPED_UPDATE_VERSION] = version
+            }
+        }
     }
 
     companion object {

@@ -166,10 +166,27 @@ fun MainShellScreen(
                                 )
                             }
                             IconButton(onClick = { showSettings = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = "Settings",
-                                )
+                                val availableVer = uiState.preferences.availableUpdateVersion
+                                val showUpdateBadge = availableVer != null &&
+                                    availableVer != uiState.preferences.skippedUpdateVersion &&
+                                    com.meatproxy.habittracker.features.updater.domain.SemanticVersion.isNewer(
+                                        availableVer,
+                                        com.meatproxy.habittracker.BuildConfig.VERSION_NAME,
+                                    )
+                                androidx.compose.material3.BadgedBox(
+                                    badge = {
+                                        if (showUpdateBadge) {
+                                            androidx.compose.material3.Badge(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = if (showUpdateBadge) "Settings (update available)" else "Settings",
+                                    )
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(

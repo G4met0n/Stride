@@ -93,9 +93,45 @@ fun SettingsSheet(
     val strideColors = StrideThemeTokens.colors
     val backupState by settingsViewModel.backupState.collectAsStateWithLifecycle()
     val lockConfig by settingsViewModel.lockConfig.collectAsStateWithLifecycle()
+    val updateState by settingsViewModel.updateState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var pendingRestoreFile by remember { mutableStateOf<String?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
     var editingAgendaSlot by remember { mutableStateOf<AgendaPresetSlot?>(null) }
+    var pendingInstallFile by remember { mutableStateOf<Pair<com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo, java.io.File>?>(null) }
+    var showUnknownSourcesDialog by remember { mutableStateOf(false) }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val pending = pendingInstallFile
+        if (pending != null && com.meatproxy.habittracker.features.updater.data.ApkInstaller.canRequestPackageInstalls(context)) {
+            pendingInstallFile = null
+            com.meatproxy.habittracker.features.updater.data.ApkInstaller.launchInstall(context, pending.second)
+                .onFailure { err ->
+                    settingsViewModel.reportInstallError(err.message ?: "Could not open installer.", pending.first)
+                }
+        }
+    }
+
+    fun triggerInstall(info: com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo, apkFile: java.io.File) {
+        if (com.meatproxy.habittracker.features.updater.data.ApkInstaller.canRequestPackageInstalls(context)) {
+            com.meatproxy.habittracker.features.updater.data.ApkInstaller.launchInstall(context, apkFile)
+                .onFailure { err ->
+                    settingsViewModel.reportInstallError(err.message ?: "Could not open installer.", info)
+                }
+        } else {
+            pendingInstallFile = info to apkFile
+            showUnknownSourcesDialog = true
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(updateState) {
+        val ready = updateState as? com.meatproxy.habittracker.features.updater.domain.UpdateUiState.ReadyToInstall
+        if (ready != null) {
+            triggerInstall(ready.info, ready.apkFile)
+        }
+    }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -703,8 +739,58 @@ fun SettingsSheet(
                 }
             }
 
+            // App Updates (Manual & opt-in daily GitHub Releases check + in-app verified APK installer)
+            HorizontalDivider()
+            AppUpdatesSection(
+                currentVersionName = settingsViewModel.currentVersionName,
+                autoCheckEnabled = preferences.autoUpdateCheckEnabled,
+                lastCheckedEpochMs = preferences.lastUpdateCheckEpochMs,
+                cachedAvailableVersion = preferences.availableUpdateVersion,
+                skippedVersion = preferences.skippedUpdateVersion,
+                updateState = updateState,
+                onAutoCheckChange = settingsViewModel::setAutoUpdateCheckEnabled,
+                onCheckNow = settingsViewModel::checkForUpdates,
+                onDownloadUpdate = settingsViewModel::downloadAndVerifyUpdate,
+                onCancelDownload = settingsViewModel::cancelUpdateDownload,
+                onInstallReady = { info, file -> triggerInstall(info, file) },
+                onSkipVersion = settingsViewModel::skipUpdateVersion,
+            )
+
             Spacer(Modifier.height(8.dp))
         }
+    }
+
+    if (showUnknownSourcesDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showUnknownSourcesDialog = false
+                pendingInstallFile = null
+            },
+            title = { Text("Allow App Installs") },
+            text = {
+                Text(
+                    "Android requires enabling \"Allow from this source\" for Stride once before installing downloaded updates. You'll return straight to the installer after toggling it on.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showUnknownSourcesDialog = false
+                        unknownSourcesLauncher.launch(
+                            com.meatproxy.habittracker.features.updater.data.ApkInstaller.buildUnknownSourcesSettingsIntent(context),
+                        )
+                    },
+                ) { Text("Open Settings") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showUnknownSourcesDialog = false
+                        pendingInstallFile = null
+                    },
+                ) { Text("Cancel") }
+            },
+        )
     }
 
     pendingRestoreFile?.let { fileName ->
@@ -954,5 +1040,346 @@ private fun ToggleRow(
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = StrideThemeTokens.colors.mutedText)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun AppUpdatesSection(
+    currentVersionName: String,
+    autoCheckEnabled: Boolean,
+    lastCheckedEpochMs: Long,
+    cachedAvailableVersion: String?,
+    skippedVersion: String?,
+    updateState: com.meatproxy.habittracker.features.updater.domain.UpdateUiState,
+    onAutoCheckChange: (Boolean) -> Unit,
+    onCheckNow: () -> Unit,
+    onDownloadUpdate: (com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallReady: (com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo, java.io.File) -> Unit,
+    onSkipVersion: (String) -> Unit,
+) {
+    val strideColors = StrideThemeTokens.colors
+    val dateFormatter = remember {
+        java.time.format.DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.getDefault())
+    }
+    val lastCheckedLabel = remember(lastCheckedEpochMs) {
+        if (lastCheckedEpochMs <= 0L) {
+            "Never checked"
+        } else {
+            val dt = java.time.Instant.ofEpochMilli(lastCheckedEpochMs)
+                .atZone(java.time.ZoneId.systemDefault())
+            "Last checked ${dt.format(dateFormatter)}"
+        }
+    }
+    val hasCachedBadge = cachedAvailableVersion != null &&
+        cachedAvailableVersion != skippedVersion &&
+        com.meatproxy.habittracker.features.updater.domain.SemanticVersion.isNewer(
+            cachedAvailableVersion,
+            currentVersionName,
+        )
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("App Updates", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Stride v$currentVersionName · $lastCheckedLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = strideColors.mutedText,
+                )
+            }
+            if (hasCachedBadge && updateState is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Idle) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = "v$cachedAvailableVersion available",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        ToggleRow(
+            title = "Automatic update checks",
+            subtitle = "Quietly check GitHub Releases daily (shows Settings badge only)",
+            checked = autoCheckEnabled,
+            onCheckedChange = onAutoCheckChange,
+        )
+
+        when (updateState) {
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Idle -> {
+                OutlinedButton(
+                    onClick = onCheckNow,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(if (hasCachedBadge) "View v$cachedAvailableVersion Update" else "Check for Updates")
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Checking -> {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, strideColors.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text("Checking GitHub Releases…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.UpToDate -> {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, strideColors.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "You're up to date (v$currentVersionName)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        TextButton(onClick = onCheckNow) { Text("Recheck") }
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.UpdateAvailable -> {
+                val info = updateState.info
+                var notesExpanded by remember(info.versionName) { mutableStateOf(false) }
+                val sizeMb = if (info.apkSizeBytes > 0L) {
+                    String.format(Locale.US, "%.1f MB", info.apkSizeBytes / (1024.0 * 1024.0))
+                } else {
+                    ""
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Update Available · v${info.versionName}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (sizeMb.isNotEmpty()) {
+                                Text(sizeMb, style = MaterialTheme.typography.labelSmall, color = strideColors.mutedText)
+                            }
+                        }
+                        if (info.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = info.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = strideColors.mutedText,
+                                maxLines = if (notesExpanded) Int.MAX_VALUE else 4,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { notesExpanded = !notesExpanded },
+                            )
+                            Text(
+                                text = if (notesExpanded) "Show less" else "Show full release notes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.clickable { notesExpanded = !notesExpanded },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { onDownloadUpdate(info) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Download & Install")
+                            }
+                            OutlinedButton(
+                                onClick = { onSkipVersion(info.versionName) },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Skip")
+                            }
+                        }
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Downloading -> {
+                val dlMb = String.format(Locale.US, "%.1f", updateState.downloadedBytes / (1024.0 * 1024.0))
+                val totalMb = if (updateState.totalBytes > 0L) {
+                    String.format(Locale.US, "%.1f MB", updateState.totalBytes / (1024.0 * 1024.0))
+                } else {
+                    "…"
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, strideColors.cardBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Downloading v${updateState.info.versionName}… ${updateState.progressPercent}%",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "$dlMb / $totalMb",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = strideColors.mutedText,
+                            )
+                        }
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (updateState.progressPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = onCancelDownload) { Text("Cancel") }
+                        }
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Verifying -> {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, strideColors.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text("Verifying SHA-256 checksum…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.ReadyToInstall -> {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = strideColors.cardSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "v${updateState.info.versionName} verified",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "SHA-256 matched · ready to install",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = strideColors.mutedText,
+                            )
+                        }
+                        Button(
+                            onClick = { onInstallReady(updateState.info, updateState.apkFile) },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Install")
+                        }
+                    }
+                }
+            }
+
+            is com.meatproxy.habittracker.features.updater.domain.UpdateUiState.Error -> {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = updateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val retry = updateState.retryInfo
+                                    if (retry != null) onDownloadUpdate(retry) else onCheckNow()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

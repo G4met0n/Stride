@@ -8,14 +8,19 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep @Serializable models, companions, and serializers in backup and domain packages
+# Keep @Serializable models, companions, and serializers in backup, domain, and updater packages
 -keep @kotlinx.serialization.Serializable class com.meatproxy.habittracker.features.backup.domain.** { *; }
 -keep @kotlinx.serialization.Serializable class com.meatproxy.habittracker.core.domain.model.** { *; }
+-keep @kotlinx.serialization.Serializable class com.meatproxy.habittracker.features.updater.domain.** { *; }
 -keepclassmembers class com.meatproxy.habittracker.features.backup.domain.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keepclassmembers class com.meatproxy.habittracker.core.domain.model.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers class com.meatproxy.habittracker.features.updater.domain.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }

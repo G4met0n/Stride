@@ -1,5 +1,6 @@
 package com.meatproxy.habittracker.features.settings.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,7 +8,15 @@ import com.meatproxy.habittracker.core.datastore.UserPreferencesRepository
 import com.meatproxy.habittracker.features.backup.data.BackupManager
 import com.meatproxy.habittracker.features.backup.domain.RollingBackupInfo
 import com.meatproxy.habittracker.features.reminders.data.ReminderScheduler
+import com.meatproxy.habittracker.features.updater.data.AppUpdateManager
+import com.meatproxy.habittracker.features.updater.data.UpdateCheckOutcome
+import com.meatproxy.habittracker.features.updater.domain.AppUpdateInfo
+import com.meatproxy.habittracker.features.updater.domain.UpdateUiState
+import com.meatproxy.habittracker.features.updater.worker.UpdateCheckWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,15 +32,23 @@ data class BackupSettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val backupManager: BackupManager,
     private val reminderScheduler: ReminderScheduler,
     private val preferencesRepository: UserPreferencesRepository,
     private val appLockManager: com.meatproxy.habittracker.features.security.AppLockManager,
+    private val appUpdateManager: AppUpdateManager,
 ) : ViewModel() {
 
     private val _backupState = MutableStateFlow(BackupSettingsUiState())
     val backupState: StateFlow<BackupSettingsUiState> = _backupState.asStateFlow()
     val lockConfig = appLockManager.config
+
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+    val currentVersionName: String get() = appUpdateManager.currentVersionName()
+
+    private var downloadJob: Job? = null
 
     init {
         refreshBackups()
@@ -178,4 +195,98 @@ class SettingsViewModel @Inject constructor(
     fun disablePinLock() = appLockManager.disableLock()
     fun setBiometricEnabled(enabled: Boolean) = appLockManager.setBiometricEnabled(enabled)
     fun setSecureRecentsEnabled(enabled: Boolean) = appLockManager.setSecureRecentsEnabled(enabled)
+
+    fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoUpdateCheckEnabled(enabled)
+            if (enabled) {
+                UpdateCheckWorker.schedule(appContext)
+            } else {
+                UpdateCheckWorker.cancel(appContext)
+            }
+        }
+    }
+
+    fun checkForUpdates() {
+        if (_updateState.value is UpdateUiState.Checking ||
+            _updateState.value is UpdateUiState.Downloading ||
+            _updateState.value is UpdateUiState.Verifying
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState.Checking
+            appUpdateManager.checkForUpdate()
+                .onSuccess { outcome ->
+                    when (outcome) {
+                        UpdateCheckOutcome.UpToDate -> _updateState.value = UpdateUiState.UpToDate
+                        is UpdateCheckOutcome.Available -> {
+                            preferencesRepository.setSkippedUpdateVersion(null)
+                            _updateState.value = UpdateUiState.UpdateAvailable(outcome.info)
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _updateState.value = UpdateUiState.Error(
+                        message = err.message ?: "Could not reach GitHub. Check your internet connection.",
+                    )
+                }
+        }
+    }
+
+    fun downloadAndVerifyUpdate(info: AppUpdateInfo) {
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            _updateState.value = UpdateUiState.Downloading(
+                info = info,
+                progressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = info.apkSizeBytes,
+            )
+            val result = appUpdateManager.downloadAndVerifyUpdate(
+                info = info,
+                onProgress = { pct, downloaded, total ->
+                    _updateState.value = UpdateUiState.Downloading(
+                        info = info,
+                        progressPercent = pct,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                    )
+                },
+                onVerifying = {
+                    _updateState.value = UpdateUiState.Verifying(info)
+                },
+            )
+            result
+                .onSuccess { apkFile ->
+                    _updateState.value = UpdateUiState.ReadyToInstall(info, apkFile)
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) {
+                        _updateState.value = UpdateUiState.UpdateAvailable(info)
+                    } else {
+                        _updateState.value = UpdateUiState.Error(
+                            message = err.message ?: "Download failed. Please try again.",
+                            retryInfo = info,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+    }
+
+    fun skipUpdateVersion(versionName: String) {
+        viewModelScope.launch {
+            preferencesRepository.setSkippedUpdateVersion(versionName)
+            _updateState.value = UpdateUiState.Idle
+        }
+    }
+
+    fun reportInstallError(message: String, info: AppUpdateInfo?) {
+        _updateState.value = UpdateUiState.Error(message = message, retryInfo = info)
+    }
 }

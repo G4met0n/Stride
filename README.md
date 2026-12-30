@@ -2,7 +2,7 @@
 
 **Stride** (`com.meatproxy.habittracker`) is a 100% free, open-source (**MIT License**), ad-free, offline-first Android **Habit Tracker + To-Do List + Focus Timer + Daily Planner** all-in-one app.
 
-Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytics. Zero telemetry. Zero internet permission.
+Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytics. Zero telemetry. Offline-first (internet is used solely if you trigger or opt into GitHub Releases update checks).
 
 ---
 
@@ -10,21 +10,22 @@ Pure streaks. Zero gamification. Zero social feeds. Zero accounts. Zero analytic
 
 Grab the latest installable APK from **[GitHub Releases](https://github.com/G4met0n/Stride/releases/latest)**:
 
-- **`Stride-v2.2.1.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
+- **`Stride-v2.3.0.apk`** — R8-minified, resource-shrunk, release-signed Android APK (`minSdk 26` / Android 8.0+, `targetSdk 35`).
 - **`SHA256SUMS.txt`** — Checksum for verifying download integrity:
   ```bash
   sha256sum -c SHA256SUMS.txt
   ```
 
-> **Signing note:** Starting with `v2.1.1`, all official GitHub releases are signed with a single permanent release keystore stored in GitHub Actions secrets so every future release (including `v2.1.1` → `v2.2.0` → `v2.2.1`) updates seamlessly in-place without reinstalling. (If upgrading from an earlier ephemeral debug-signed release such as `v1.0.0`–`v2.1.0`, export a local backup via **Settings → Export JSON/ZIP**, reinstall once, and import your backup.)
+> **Signing note:** Starting with `v2.1.1`, all official GitHub releases are signed with a single permanent release keystore stored in GitHub Actions secrets so every future release updates seamlessly in-place without reinstalling—and starting with `v2.3.0`, you can download and install future updates directly from **Settings → App Updates**.
 
 ---
 
-## What's New in v2.2.1
+## What's New in v2.3.0
 
+- **In-App Updater (Manual & Opt-In Automatic):** Check for updates inside **Settings → App Updates**, view release notes, download the signed APK with live progress, verify its **SHA-256 checksum** against `SHA256SUMS.txt`, and launch Android's in-place installer in one tap. Automatic daily background checks are **OFF by default** and indicate new releases via a **Settings gear badge only** (no notifications).
+
+### Included from v2.2.x
 - **Fixed Multi-Habit / Tasks / Combined Agenda Widget Reset Bug:** Removed the single-habit "Select Habit" picker from multi-item widgets (kept strictly for 1-habit Small & Medium widgets), bound widget updates directly to each widget's manifest `BroadcastReceiver` via `AppWidgetManager`, and added R8/ProGuard keep rules for all Glance `GlanceAppWidget` and `ActionCallback` classes so multi-item widgets never turn into a single-habit widget after reloads or updates.
-
-### Included from v2.2.0
 - **Bidirectional Sub-Checklist ↔ Habit Sync:** Toggle **"Sync checklist & habit completion"** on any habit with a sub-checklist so completing all steps marks the habit done (and unchecking a step reverts it), while completing/undoing the whole habit automatically checks/unchecks all steps.
 - **Monthly Calendar Day Info / Backfill Toggle:** Switch between **Day Info** and **Backfill** right inside the Habit Detail monthly calendar. Tap any day in **Day Info** mode (or long-press in Backfill mode) to view completion status, exact logged numbers vs. targets, that day's sub-checklist items, and daily journal entries (with journal dots on calendar tiles).
 - **Fixed Consistency Meter & Cross-Screen Accuracy:** Automatically reconciles a habit's start date when deleting backfilled past entries prior to creation, caps partial first week/month targets to available days, and loads full completion history across Stats, Habits, Habit Detail, and Home Screen Widgets.
